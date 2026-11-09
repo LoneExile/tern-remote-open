@@ -148,11 +148,12 @@ every click, so a change needs no reload.
 ### Nothing happens at all
 
 If a ⌘-click shows no Remote Open toast and the palette has no **Remote Open** commands, Tern may
-have switched the plugin off while loading it. Tern gives a plugin 50 ms to load, and a very busy
-Mac (for example during a Home Manager switch) can go past that. Check Tern's log:
+have switched the plugin off while loading it. Loading may take 50 ms of the plugin's own code and
+500 ms of wall time in all, compiling its files included; a very busy Mac (Tern starting at login,
+a Home Manager switch) can go past that. Check Tern's log:
 
 ```sh
-grep remote-open ~/Library/Logs/Tern/tern.log | tail -3   # "load exceeded 50 ms" means this happened
+grep remote-open ~/Library/Logs/Tern/tern.log | tail -3   # "load exceeded … ms" means this happened
 ```
 
 Run **Reload plugins** from the command palette, or restart Tern. `tern plugin list` still says

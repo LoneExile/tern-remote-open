@@ -1,7 +1,7 @@
 # Tools: luau, luau-lsp (and optionally tern, perl, python3, gh).
 #   nix shell nixpkgs#luau nixpkgs#luau-lsp
 
-sdk := "3627b34350935c44cb89f6e793e95ad3d08ad75a"
+sdk := "a3ba62fd180625a70de80b595f6accc383f27d58"
 
 default: check test
 

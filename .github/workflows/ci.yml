@@ -13,7 +13,7 @@ env:
   LUAU_VERSION: "0.738"
   LUAU_LSP_VERSION: "1.69.0"
   # stencil-hq/tern-sdk commit whose plugins/tern.d.luau the code is checked against
-  TERN_SDK_SHA: 3627b34350935c44cb89f6e793e95ad3d08ad75a
+  TERN_SDK_SHA: a3ba62fd180625a70de80b595f6accc383f27d58
 
 jobs:
   test:
