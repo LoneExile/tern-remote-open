@@ -4,6 +4,25 @@ All notable changes to Remote Open. Versions follow the `version` in `plugin.tom
 [GitHub release](https://github.com/LoneExile/tern-remote-open/releases) with a ready-to-install
 archive.
 
+## 0.3.1 - 2026-11-09
+
+No change to what the plugin does; it works as 0.3.0 did.
+
+### Changed
+
+- Checked against the plugin API of Tern 0.9.13
+  ([tern-sdk `a3ba62f`](https://github.com/stencil-hq/tern-sdk/tree/a3ba62fd180625a70de80b595f6accc383f27d58)).
+  Nothing it uses was renamed or removed.
+- The README's
+  [Troubleshooting](https://github.com/LoneExile/tern-remote-open/blob/main/README.md#nothing-happens-at-all)
+  says what to do when Tern switched the plugin off while loading it: Tern allows a plugin 50 ms of
+  its own code and 500 ms in all, compiling its files included, and a busy Mac (Tern starting at
+  login, a Home Manager switch) can go past that. The log line to look for is `load exceeded … ms`.
+- The README's
+  [Limitations](https://github.com/LoneExile/tern-remote-open/blob/main/README.md#limitations) show
+  how to view a page that loads images, fonts, scripts or styles from other files: serve its folder
+  on the remote host and ⌘-click the localhost link, which Remote Open forwards.
+
 ## 0.3.0 - 2026-10-13
 
 ### Added
