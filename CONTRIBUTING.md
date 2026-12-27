@@ -15,7 +15,7 @@ How to build, test, try and release the plugin. How it works inside is in
 ## Check, test, neuter
 
 ```sh
-just types      # types/tern.d.luau from your Tern, else the published SDK (gitignored)
+just types      # types/tern.d.luau from your Tern, else from Tern's repository (gitignored)
 just check      # luau-lsp analyze, strict
 just test       # the unit tests with a stubbed `tern`, then the serve.pl tests
 just neuter     # breaks the code on purpose, one behaviour at a time
@@ -28,8 +28,9 @@ search text is missing or appears twice aborts the run, so a mutation that chang
 pass as caught.
 
 When you add a guard or a behaviour, add a test for it **and** a mutation that removes it, and check
-that `just neuter` reports every mutation caught. CI type-checks against the `tern-sdk` commit in
-`justfile` (`sdk`) and `ci.yml` (`TERN_SDK_SHA`); an API you use must exist there too.
+that `just neuter` reports every mutation caught. CI type-checks against the
+[`stencil-hq/tern`](https://github.com/stencil-hq/tern) commit in `justfile` (`sdk`) and `ci.yml`
+(`TERN_SHA`); an API you use must exist there too.
 
 Code layout is described in [docs/how-it-works.md](docs/how-it-works.md#handlers-and-the-command):
 `app.luau` is the only module that touches `tern`; everything it decides comes from pure modules
@@ -78,6 +79,34 @@ pkill -f "tern daemon --socket $X/d.sock"             # and its daemon, which ou
 
 `tern ctl --control … click SELECTOR`, `type '"text"'` and `key Enter` drive the window (for
 example the command palette, `.tb-cmdk`); `tern help dev` lists the rest.
+
+### The whole path, with a real host
+
+After a Tern update, check the thing the unit tests cannot: that Tern's browser block **loads** the
+page from a remote pane. `tern shot` runs a scenario in a headless window whose remote session is
+local, but whose name is the ssh target the plugin will use, so `scp` and `ssh` are real:
+
+```text
+ready
+remote loopback you@devbox
+wait 500
+plugins load /path/to/tern-remote-open
+wait 500
+run "clear; echo; echo 'file:///home/you/report.html'"
+wait 300
+click 122 74 meta
+run "sleep 6" done
+shot opened
+```
+
+```sh
+HOME=$(mktemp -d) tern shot opened.txt --theme light --out out
+```
+
+While it sleeps, `ps -axo args | grep '[s]erve.pl'` shows the page's port and token, and
+`curl http://127.0.0.1:PORT/TOKEN/report.html` **on the remote host** must return the page: that is
+where Tern loads it from. `wait` moves Tern's clock, not the real one; give ssh time with
+`run "sleep N" done`. A headless window draws no page, so to see one, use the throwaway window above.
 
 ## Pull requests
 

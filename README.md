@@ -54,7 +54,7 @@ tern plugin install github.com/LoneExile/tern-remote-open
   home.file."Library/Application Support/Tern/plugins/remote-open".source = pkgs.fetchFromGitHub {
     owner = "LoneExile";
     repo = "tern-remote-open";
-    rev = "v0.3.0";
+    rev = "v0.3.2";
     hash = "";   # build once; Nix prints the hash to put here
   };
 }
@@ -168,7 +168,7 @@ Run **Reload plugins** from the command palette, or restart Tern. `tern plugin l
 | **Port 8765 is already in use on this Mac** | Something on the Mac listens on that port. Stop it, or hold ⌥ and click to let Tern open the link. |
 | **Port 8765 did not answer** | The forward is up, but nothing on the remote host accepted the connection. Is the server running? |
 | **Port 8765 is not allowed** | The port is not in `allowed_ports`. |
-| **Opened … in the default browser** | The local preview server could not start (or Tern's browser block refused the page), so the page went to your default browser. |
+| **Opened … in the default browser** | The preview could not be shown in Tern, so the page went to your default browser. For a remote file, the usual cause is an SSH server that forbids port forwarding (`AllowTcpForwarding no`, or `local`); the reason is in Tern's log: `grep "preview server unavailable" ~/Library/Logs/Tern/tern.log`. |
 | **Data directory path is too long for ssh** | Set `control_dir` to a shorter path. |
 | **Not an HTML file** | Render in browser needs an `.html` or `.htm` file block in focus. |
 | **devbox is not connected** | Render in browser fetches a remote file over ssh; reconnect the host in Tern first. |
@@ -188,8 +188,8 @@ path printed without `file://` is the exception: it always opens in the viewer.)
   npx http-server ~/site -p 8080        # the folder, not the .html file
   echo http://127.0.0.1:8080/page.html  # ⌘-click this
   ```
-- The viewer's buttons work for 10 minutes after the last use; after that they say so, and clicking
-  the link again brings them back.
+- A preview works for 10 minutes after its last use, and while the ssh connection it runs over
+  lasts. After that a reload shows nothing and the viewer's buttons say so; click the link again.
 - A sign-in URL that your terminal wraps over several rows may reach Tern cut short.
 - **Stop forwards** ends the ssh process on the Mac. On the remote host, a sign-in forward leaves a
   `sleep` that ends by itself within its 10 minutes; it holds nothing.

@@ -1,8 +1,9 @@
 #!/usr/bin/perl
 # Serves ONE file on 127.0.0.1 so Tern's browser block can show it.
 #
-#   perl serve.pl PORT TOKEN FILE NAME TYPE IDLE
-#   perl serve.pl PORT TOKEN FILE NAME TYPE IDLE DOWNLOADS COPIER [ARG...]
+#   perl serve.pl [TUNNEL] PORT TOKEN FILE NAME TYPE IDLE
+#   perl serve.pl [TUNNEL] PORT TOKEN FILE NAME TYPE IDLE DOWNLOADS COPIER [ARG...]
+#   TUNNEL: --tunnel WAIT COUNT COMMAND [ARG...]     (COUNT: COMMAND and its ARGs)
 #
 # The first form answers only GET and HEAD for exactly /TOKEN/NAME with the
 # file. The second (an image: TYPE image/png, jpeg, gif or webp) serves an image
@@ -11,19 +12,43 @@
 # image on the clipboard) and /TOKEN/save (copies FILE into the DOWNLOADS
 # directory under a name no file there has yet). A POST must carry the header
 # `X-Remote-Open: 1`, which a page of another origin cannot send without a
-# preflight this server never answers, and any Origin it carries must be this
-# server's.
+# preflight this server never answers, and any Origin it carries must be the
+# address the request itself was sent to. One server saves at most 20 copies.
 #
-# Every request needs a Host header naming 127.0.0.1 or localhost with this
-# port (a page on another origin cannot reach it through DNS rebinding).
-# Everything else is refused. It exits by itself after IDLE_SECONDS without a
-# connection. Core Perl only.
+# Every request needs a Host header naming 127.0.0.1 or localhost, so a page on
+# another origin cannot reach it through DNS rebinding. The port in it may be
+# another one: Tern loads a remote pane's pages through a loopback port of its
+# own. Everything else is refused.
+#
+# With TUNNEL (an `ssh -R` of PORT whose remote command is `cat`) the server
+# starts it first and listens only once a line sent through it comes back, within
+# WAIT seconds; else it exits 67, with the command's own message on stderr. The
+# tunnel ends with the server, however that ends: its input closes.
+#
+# It exits by itself after IDLE seconds without a connection. Core Perl only.
 use strict;
 use warnings;
 use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 use IO::Socket::INET;
 use IO::Select;
 use POSIX ();
+
+# Seconds a client may stall before its connection is dropped.
+my $STALL = 20;
+
+# Copies one server may save.
+my $saves_left = 20;
+
+my ($wait, @tunnel);
+if (@ARGV && $ARGV[0] eq '--tunnel') {
+    (undef, $wait, my $count) = splice @ARGV, 0, 3;
+    exit 64
+      unless defined $count
+      && $wait =~ /^[0-9]{1,3}\z/ && $wait >= 1
+      && $count =~ /^[0-9]{1,3}\z/ && $count >= 1 && $count <= @ARGV;
+    @tunnel = splice @ARGV, 0, $count;
+    exit 64 if $tunnel[0] !~ m{^/} || grep { /[\x00-\x1f\x7f]/ } @tunnel;
+}
 
 my ($port, $token, $file, $name, $type, $idle, $downloads, @copier) = @ARGV;
 my $viewer = defined $downloads;
@@ -46,32 +71,80 @@ exit 64
 exit 65 unless -f $file && -r $file;
 my $size = -s $file;
 
-my $listener = IO::Socket::INET->new(
-    Listen    => 5,
-    LocalAddr => '127.0.0.1',
-    LocalPort => $port,
-    Proto     => 'tcp',
-    ReuseAddr => 1,
-) or exit 66;
-
 $SIG{PIPE} = 'IGNORE';
+# The write end of the tunnel's input, held open for as long as the server lives.
+my $tunnel_input;
+my $tunnel_pid = 0;
+if (@tunnel) {
+    # Only a free port is worth a tunnel. It is let go again meanwhile: macOS
+    # leaves a connection to a taken, silent port hanging instead of refusing it.
+    my $free = take_port() or exit 66;
+    close $free;
+    $tunnel_pid = open_tunnel();
+}
+my $listener = take_port(Listen => 5) or do {
+    kill 'TERM', $tunnel_pid if $tunnel_pid;
+    exit 66;
+};
+
 my $select = IO::Select->new($listener);
 my $child = 0;
 
-# One connection at a time, each with a hard time limit, so a stalled client
-# cannot hold the server.
+# One connection at a time, each with a limit on how long it may stall, so a
+# stuck client cannot hold the server.
 while ($select->can_read($idle)) {
     my $client = $listener->accept or next;
     eval {
         local $SIG{ALRM} = sub { die "timeout\n" };
-        alarm 20;
+        alarm $STALL;
         serve($client);
         alarm 0;
         1;
     } or do { alarm 0; kill 'KILL', $child if $child; $child = 0 };
     close $client;
 }
+kill 'TERM', $tunnel_pid if $tunnel_pid;
 exit 0;
+
+sub take_port {
+    return IO::Socket::INET->new(
+        LocalAddr => '127.0.0.1',
+        LocalPort => $port,
+        Proto     => 'tcp',
+        ReuseAddr => 1,
+        @_,
+    );
+}
+
+# Starts the tunnel and returns its pid once a line sent to it comes back; any
+# lines before it (a login message) are skipped. Exits 67 when it does not.
+sub open_tunnel {
+    pipe(my $in, $tunnel_input) && pipe(my $answer, my $out) or exit 67;
+    my $pid = fork;
+    exit 67 unless defined $pid;
+    if ($pid == 0) {
+        open(STDIN, '<&', $in) && open(STDOUT, '>&', $out) or POSIX::_exit(127);
+        exec { $tunnel[0] } @tunnel or POSIX::_exit(127);
+    }
+    close $in;
+    close $out;
+    syswrite $tunnel_input, "remote-open\n";
+    my $ready = IO::Select->new($answer);
+    my $deadline = time + $wait;
+    my $seen = '';
+    while (1) {
+        my $left = $deadline - time;
+        if ($left <= 0 || !$ready->can_read($left)) {
+            print STDERR "the tunnel gave no answer in $wait seconds\n";
+            kill 'TERM', $pid;
+            exit 67;
+        }
+        # Its end: whatever went wrong, it has said so on stderr.
+        sysread($answer, my $chunk, 4096) or exit 67;
+        $seen = substr($seen . $chunk, -4096);
+        return $pid if $seen =~ /^remote-open\r?$/m;
+    }
+}
 
 sub reply {
     my ($client, $status, $reason, $headers, $body) = @_;
@@ -111,7 +184,7 @@ sub serve {
         if ($h =~ /^([A-Za-z0-9-]+):\s*(.*?)\s*\z/) { $header{lc $1} //= $2 }
     }
     my $host = lc($header{host} // '');
-    unless ($host eq "127.0.0.1:$port" || $host eq "localhost:$port") {
+    unless ($host =~ /^(?:127\.0\.0\.1|localhost):[0-9]{1,5}\z/) {
         reply($client, 421, 'Misdirected Request', "Content-Length: 0\r\n", '');
         return;
     }
@@ -124,7 +197,7 @@ sub serve {
         }
         my $origin = $header{origin};
         unless (($header{'x-remote-open'} // '') eq '1'
-            && (!defined $origin || $origin eq "http://127.0.0.1:$port" || $origin eq "http://localhost:$port")) {
+            && (!defined $origin || $origin eq "http://$host")) {
             json($client, 403, 'Forbidden', '{"ok":false,"error":"refused"}');
             return;
         }
@@ -161,6 +234,7 @@ sub serve {
         while ($left > 0) {
             my $got = read($in, my $buf, $left < 65536 ? $left : 65536);
             last unless $got;
+            alarm $STALL;
             print $client $buf;
             $left -= $got;
         }
@@ -201,6 +275,11 @@ sub save_copy {
         json($client, 500, 'Internal Server Error', '{"ok":false,"error":"no Downloads folder"}');
         return;
     }
+    if ($saves_left <= 0) {
+        json($client, 429, 'Too Many Requests', '{"ok":false,"error":"saved too many times; click the link again"}');
+        return;
+    }
+    $saves_left--;
     my ($stem, $ext) = $name =~ /^(.+?)((?:\.[A-Za-z0-9]+)?)\z/;
     my ($out, $chosen);
     for my $n (1 .. 999) {

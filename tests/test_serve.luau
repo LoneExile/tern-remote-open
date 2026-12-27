@@ -222,6 +222,47 @@ h.test("a server whose port never answers fails after bounded polling", function
 	h.eq(#env.timers, 39)
 end)
 
+h.test("a tunnel to the remote host is part of the server, on the server's own port", function()
+	local env = env_for({ uuidgen = ok({ stdout = UUID }), serve = fakes.HOLD })
+	env.randoms = { 50123 }
+	local got = start(env, {
+		script = "/plugin/serve.pl", file = "/d/x.html", name = "x.html", ext = "html", tunnel = "you@devbox",
+	})
+	h.eq(env.log[2].argv, argv.serve({
+		script = "/plugin/serve.pl", port = 50123, token = TOKEN, file = "/d/x.html", name = "x.html",
+		content_type = "text/html; charset=utf-8", idle = 600, tunnel = "you@devbox", tunnel_wait = 20,
+	}))
+	h.eq(got[1].result.url, "http://127.0.0.1:50123/" .. TOKEN .. "/x.html")
+end)
+
+h.test("with a tunnel, polling outlasts the time serve.pl gives it", function()
+	local env = env_for({ uuidgen = ok({ stdout = UUID }), serve = fakes.HOLD, nc = FREE })
+	local got = start(env, {
+		script = "/plugin/serve.pl", file = "/d/x.html", name = "x.html", ext = "html", tunnel = "you@devbox",
+	})
+	h.eq(got[1].result.ok, false)
+	local waited = 0
+	for _, ms in env.timers do
+		waited += ms
+	end
+	h.truthy(waited > 20000, "waited " .. waited .. " ms between probes")
+end)
+
+h.test("a tunnel that fails is the reason given, and is not tried again", function()
+	local env = env_for({
+		uuidgen = ok({ stdout = UUID }),
+		serve = { status = 67, stdout = "", stderr = "Error: remote port forwarding failed for listen port 50123\n", timed_out = false },
+		nc = FREE,
+	})
+	local got = start(env, {
+		script = "/plugin/serve.pl", file = "/d/x.html", name = "x.html", ext = "html", tunnel = "you@devbox",
+	})
+	h.eq(#got, 1)
+	h.eq(got[1].result.ok, false)
+	h.eq(got[1].result.detail, "Error: remote port forwarding failed for listen port 50123")
+	h.eq(table.concat(env.kinds(), " "):find("serve.*serve"), nil, "one attempt")
+end)
+
 h.test("no token, no server", function()
 	local env = env_for({ uuidgen = ok({ stdout = "nonsense" }) })
 	local got = start(env)

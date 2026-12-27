@@ -67,15 +67,17 @@ local function listed(ports: { number }, port: number): boolean
 	return false
 end
 
--- Rebuilds the URL to open with the host Tern can reach: the forward binds
--- 127.0.0.1, so an `[::1]` link is rewritten to it. Everything else is kept as
--- the user clicked it.
+-- Rebuilds the URL to open with a host that answers from either machine. The
+-- forward binds the Mac's 127.0.0.1, while a server behind an `[::1]` link may
+-- listen on the remote host's ::1 alone, which is where Tern loads it from; so
+-- `[::1]` becomes `localhost`, which tries both. Everything else is kept as the
+-- user clicked it.
 local function open_url_for(input: string, parsed: url.Parsed): string
 	if parsed.host ~= "[::1]" then
 		return input
 	end
 	local rest = string.match(input, "^[%a][%w+.-]*://[^/?#]*(.*)$") or "/"
-	return string.format("%s://127.0.0.1:%d%s", parsed.scheme, parsed.port or 0, rest)
+	return string.format("%s://localhost:%d%s", parsed.scheme, parsed.port or 0, rest)
 end
 
 -- The plan for fetching `file_path` from `host` over `target`.

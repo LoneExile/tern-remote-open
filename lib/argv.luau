@@ -113,6 +113,40 @@ function argv.ssh_forward(f: Forward): { string }
 	return out
 end
 
+-- Makes the preview server on the Mac's 127.0.0.1:PORT answer at 127.0.0.1:PORT
+-- of `target` too. `serve.pl` runs it and holds its input: the remote command,
+-- `cat`, sends back a line that proves the tunnel is up, and ends (and with it
+-- ssh) when that input closes.
+function argv.preview_tunnel(target: string, port: number): { string }
+	need_target(target)
+	local p = check.port(port)
+	if p == nil then
+		error("invalid port")
+	end
+	local out = { argv.SSH, "-T", "-S", "none" }
+	for _, o in safe_options() do
+		table.insert(out, o)
+	end
+	for _, o in {
+		"-o",
+		"ExitOnForwardFailure=yes",
+		"-o",
+		"ServerAliveInterval=30",
+		"-o",
+		"ConnectTimeout=10",
+		"-o",
+		"LogLevel=ERROR",
+		"-R",
+		string.format("127.0.0.1:%d:127.0.0.1:%d", p, p),
+		"--",
+		target,
+		"cat",
+	} do
+		table.insert(out, o)
+	end
+	return out
+end
+
 -- Asks the control master on `socket` for `op` ("check" or "exit"). The
 -- destination is required by ssh's syntax; it is not contacted.
 local function ssh_control(op: string, socket: string, target: string): { string }
@@ -196,10 +230,15 @@ export type Serve = {
 	-- `argv.copier`). Both or neither.
 	downloads: string?,
 	copier: { string }?,
+	-- The ssh target on whose 127.0.0.1:PORT the page must answer as well, and
+	-- the seconds that may take. Both or neither.
+	tunnel: string?,
+	tunnel_wait: number?,
 }
 
 -- `serve.pl` serving `file` at /TOKEN/NAME on 127.0.0.1:PORT until it has been
--- idle for `idle` seconds; with `downloads` and `copier`, the image viewer.
+-- idle for `idle` seconds; with `downloads` and `copier`, the image viewer; with
+-- `tunnel`, on that remote host's 127.0.0.1:PORT too.
 function argv.serve(s: Serve): { string }
 	need_path(s.script, "script path")
 	need_path(s.file, "file path")
@@ -219,16 +258,30 @@ function argv.serve(s: Serve): { string }
 	if s.idle ~= math.floor(s.idle) or s.idle < 1 or s.idle > 86400 then
 		error("invalid idle time")
 	end
-	local out = {
-		argv.PERL,
-		s.script,
+	local out = { argv.PERL, s.script }
+	if s.tunnel ~= nil then
+		local wait = s.tunnel_wait
+		if wait == nil or wait ~= math.floor(wait) or wait < 1 or wait > 999 then
+			error("invalid tunnel wait")
+		end
+		local tunnel = argv.preview_tunnel(s.tunnel, port)
+		for _, a in { "--tunnel", string.format("%d", wait), string.format("%d", #tunnel) } do
+			table.insert(out, a)
+		end
+		for _, a in tunnel do
+			table.insert(out, a)
+		end
+	end
+	for _, a in {
 		string.format("%d", port),
 		s.token,
 		s.file,
 		s.name,
 		s.content_type,
 		string.format("%d", s.idle),
-	}
+	} do
+		table.insert(out, a)
+	end
 	local downloads, copier = s.downloads, s.copier
 	if downloads == nil and copier == nil then
 		return out

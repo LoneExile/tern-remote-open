@@ -7,6 +7,11 @@
 -- browser block beside a remote pane is an `http://` link. So the copy is
 -- served for a few minutes by `serve.pl` on 127.0.0.1: one file, at an
 -- unguessable path, on a random port.
+--
+-- Since 0.9.16 Tern loads the pages of a remote pane's browser block from that
+-- pane's host, its 127.0.0.1 included. So for a remote pane the server is also
+-- made to answer there, at the same port, through an `ssh -R` it runs itself:
+-- the page then loads whichever machine Tern asks.
 
 local argv = require("./argv")
 local forward = require("./forward")
@@ -20,6 +25,10 @@ serve.IDLE = 600
 local MAX_ATTEMPTS = 4
 local POLL_MAX = 40
 local POLL_DELAY_MS = 100
+-- With a tunnel, serve.pl listens once ssh is connected, or gives up after
+-- TUNNEL_WAIT seconds; polling goes on for longer than that.
+local TUNNEL_WAIT = 20
+local TUNNEL_POLL_MAX = 240
 local PORT_LOW = 49152
 local PORT_HIGH = 65535
 
@@ -65,6 +74,8 @@ export type Request = {
 	-- (or an extension the viewer does not show) serves the bare file.
 	downloads: string?,
 	copier: { string }?,
+	-- The ssh target of the remote host whose 127.0.0.1 must reach the page too.
+	tunnel: string?,
 }
 
 export type Result = { ok: boolean, url: string?, detail: string? }
@@ -80,6 +91,7 @@ function serve.start(env: forward.Env, req: Request, cx: WindowCx?, done: (Resul
 	end
 
 	local viewer = serve.VIEWER[req.ext] == true and req.downloads ~= nil and req.copier ~= nil
+	local poll_max = if req.tunnel ~= nil then TUNNEL_POLL_MAX else POLL_MAX
 
 	local function attempt(n: number, token: string, cx2: WindowCx?)
 		local port = env.random(PORT_LOW, PORT_HIGH)
@@ -93,6 +105,8 @@ function serve.start(env: forward.Env, req: Request, cx: WindowCx?, done: (Resul
 			idle = serve.IDLE,
 			downloads = if viewer then req.downloads else nil,
 			copier = if viewer then req.copier else nil,
+			tunnel = req.tunnel,
+			tunnel_wait = if req.tunnel ~= nil then TUNNEL_WAIT else nil,
 		})
 		if not built then
 			done({ ok = false, detail = text.clean(tostring(cmd), 120) }, cx2)
@@ -132,7 +146,7 @@ function serve.start(env: forward.Env, req: Request, cx: WindowCx?, done: (Resul
 			env.run(argv.nc_probe(port), 3000, cx3, function(res: forward.RunResult, cx4: WindowCx?)
 				if res.status == 0 and not state.exited then
 					settle({ ok = true, url = serve.url(port, token, req.name) }, cx4)
-				elseif i >= POLL_MAX then
+				elseif i >= poll_max then
 					settle({ ok = false, detail = "the preview server did not start" }, cx4)
 				else
 					env.after(POLL_DELAY_MS, function(cx5: WindowCx?)

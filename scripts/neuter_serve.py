@@ -4,7 +4,8 @@ import os, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = open(ROOT + "/serve.pl").read()
 M = [
-    ("host-check", 'unless ($host eq "127.0.0.1:$port" || $host eq "localhost:$port") {', "unless (1) {"),
+    ("host-check", r"unless ($host =~ /^(?:127\.0\.0\.1|localhost):[0-9]{1,5}\z/) {", "unless (1) {"),
+    ("host-anchored", r"$host =~ /^(?:127\.0\.0\.1|localhost):", r"$host =~ /(?:127\.0\.0\.1|localhost):"),
     ("token-path", "unless ($path eq $raw) {", "unless (1) {"),
     ("method", "unless ($method eq 'GET' || $method eq 'HEAD') {", "unless (1) {"),
     ("head-body", "if ($method eq 'GET') {", "if (1) {"),
@@ -12,15 +13,26 @@ M = [
     ("nosniff", '"X-Content-Type-Options: nosniff\\r\\n"', '""'),
     ("idle-exit", "while ($select->can_read($idle)) {", "while (1) { $select->can_read($idle);"),
     ("token-arg", "$token =~ /^[0-9a-f]{32}\\z/", "1"),
+    ("stall-per-chunk", "            alarm $STALL;\n            print $client $buf;", "            print $client $buf;"),
     # the image viewer
     ("viewer-type", "$type =~ m{^image/(?:png|jpeg|gif|webp)\\z}", "1"),
     ("post-header", "($header{'x-remote-open'} // '') eq '1'", "1"),
     ("post-origin", "!defined $origin ||", "1 ||"),
+    ("post-origin-port", '$origin eq "http://$host"', r"$origin =~ m{^http://(?:127\.0\.0\.1|localhost):}"),
     ("post-only", "unless ($method eq 'POST') {", "unless (1) {"),
     ("raw-path", 'my $raw = $viewer ? "/$token/raw/$name" : "/$token/$name";', 'my $raw = "/$token/$name";'),
     ("copy-file", "exec { $copier[0] } @copier, $file", "exec { $copier[0] } @copier"),
     ("copy-status", "if ($status == 0) {", "if (1) {"),
     ("save-excl", "O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"),
+    ("save-limit", "if ($saves_left <= 0) {", "if (0) {"),
+    # the tunnel to the remote host
+    ("tunnel-absolute", "$tunnel[0] !~ m{^/} || ", ""),
+    ("tunnel-controls", r" || grep { /[\x00-\x1f\x7f]/ } @tunnel;", ";"),
+    ("tunnel-wait-arg", " && $wait >= 1", ""),
+    ("tunnel-proof", r"return $pid if $seen =~ /^remote-open\r?$/m;", "return $pid;"),
+    ("tunnel-input-held", 'syswrite $tunnel_input, "remote-open\\n";', 'syswrite $tunnel_input, "remote-open\\n"; close $tunnel_input;'),
+    ("tunnel-timeout-kill", "            kill 'TERM', $pid;\n", ""),
+    ("tunnel-failure", "sysread($answer, my $chunk, 4096) or exit 67;", "sysread($answer, my $chunk, 4096) or return $pid;"),
 ]
 bad = 0
 for ident, old, new in M:

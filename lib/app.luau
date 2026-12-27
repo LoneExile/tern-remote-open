@@ -34,7 +34,6 @@ end
 
 -- The `Env` the forward and serve modules run on, over the real `tern` API.
 function app.make_env(t: Tern): forward.Env
-	math.randomseed(os.time() + math.floor(os.clock() * 1000000))
 	return {
 		run = function(cmd: { string }, timeout_ms: number, cx: WindowCx?, cb: (forward.RunResult, WindowCx?) -> ())
 			local started, err = pcall(function()
@@ -105,9 +104,19 @@ function app.load_config(t: Tern): config.Config
 	return result.config
 end
 
--- Opens the fetched copy in Tern's browser block, through the preview server;
--- when the server cannot start, in the macOS default browser, and says so.
-local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, name: string, ext: string)
+-- Whether Tern loads 127.0.0.1 in a remote pane's browser block from this Mac
+-- (its setting "Remote panes reach localhost on"; the remote host by default).
+local function localhost_is_mac(cx: WindowCx): boolean
+	local known, value = pcall(function(): any
+		return cx.settings:get("remote_localhost")
+	end)
+	return known and value == "this_machine"
+end
+
+-- Opens the copy in Tern's browser block, through the preview server; when the
+-- server cannot start, in the macOS default browser, and says so. `target`: the
+-- ssh target of the host the copy came from, nil for a file of this Mac.
+local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, name: string, ext: string, target: string?)
 	local function fallback(cx2: WindowCx?, why: string?)
 		ctx.t.log.warn("remote-open: preview server unavailable: " .. (why or "unknown"))
 		ctx.env.run(argv.open(copy), 10000, cx2, function(res: forward.RunResult, cx3: WindowCx?)
@@ -119,6 +128,9 @@ local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, name: string, ext
 		end)
 	end
 	local request: serve.Request = { script = ctx.t.plugin.dir .. "/serve.pl", file = copy, name = name, ext = ext }
+	if target ~= nil and not localhost_is_mac(cx) then
+		request.tunnel = target
+	end
 	-- An image gets the viewer: Save copies it into ~/Downloads, Copy puts it on
 	-- the clipboard. Without a usable HOME there is no Downloads, so no viewer.
 	local home = ctx.t.getenv("HOME")
@@ -165,7 +177,7 @@ local function start_file(ctx: Ctx, plan: classify.Plan, cx: WindowCx)
 			return
 		end
 		if cx2 ~= nil then
-			open_copy(ctx, cx2, dest, name, plan.ext or "")
+			open_copy(ctx, cx2, dest, name, plan.ext or "", plan.target)
 		end
 	end)
 end

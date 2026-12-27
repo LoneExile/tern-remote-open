@@ -12,8 +12,8 @@ permissions:
 env:
   LUAU_VERSION: "0.738"
   LUAU_LSP_VERSION: "1.69.0"
-  # stencil-hq/tern-sdk commit whose plugins/tern.d.luau the code is checked against
-  TERN_SDK_SHA: a3ba62fd180625a70de80b595f6accc383f27d58
+  # stencil-hq/tern commit whose plugin API the code is checked against: Tern 1.0.4
+  TERN_SHA: 9f6b5a5ca593f1e214bc37f44764447228b7e2fd
 
 jobs:
   test:
@@ -37,7 +37,7 @@ jobs:
       - name: Tern type definitions
         run: |
           mkdir -p types
-          gh api "repos/stencil-hq/tern-sdk/contents/plugins/tern.d.luau?ref=${TERN_SDK_SHA}" --jq .content | base64 -d > types/tern.d.luau
+          gh api "repos/stencil-hq/tern/contents/app/tern-plugins/types/tern.d.luau?ref=${TERN_SHA}" --jq .content | base64 -d > types/tern.d.luau
 
       - name: Type check
         run: luau-lsp analyze --platform=standard --definitions=@tern=types/tern.d.luau window.luau lib

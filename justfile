@@ -1,15 +1,16 @@
 # Tools: luau, luau-lsp (and optionally tern, perl, python3, gh).
 #   nix shell nixpkgs#luau nixpkgs#luau-lsp
 
-sdk := "a3ba62fd180625a70de80b595f6accc383f27d58"
+# The stencil-hq/tern commit whose plugin API the code is checked against: Tern 1.0.4.
+sdk := "9f6b5a5ca593f1e214bc37f44764447228b7e2fd"
 
 default: check test
 
-# Type definitions for the `tern` module: from the installed Tern, else the published SDK.
+# Type definitions for the `tern` module: from the installed Tern, else from Tern's repository.
 types:
     mkdir -p types
     if command -v tern >/dev/null 2>&1; then tern plugin types types; \
-    else gh api "repos/stencil-hq/tern-sdk/contents/plugins/tern.d.luau?ref={{sdk}}" --jq .content | base64 -d > types/tern.d.luau; fi
+    else gh api "repos/stencil-hq/tern/contents/app/tern-plugins/types/tern.d.luau?ref={{sdk}}" --jq .content | base64 -d > types/tern.d.luau; fi
 
 # Strict type check of the plugin (needs `just types` once).
 check:

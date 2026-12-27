@@ -94,9 +94,39 @@ So a file is served for a few minutes by `serve.pl` (core Perl, `/usr/bin/perl`)
 one file, one random port, one unguessable path, opened with `cx:open`. If that cannot start (no
 Perl, no free port) the file opens in the macOS default browser with `/usr/bin/open`, and the toast
 says so. `serve.pl` answers only `GET`/`HEAD` for that one path, only for a `127.0.0.1` or
-`localhost` `Host` header with its own port, sets `nosniff`/`no-store`, serves one connection at a
-time with a 20 s limit, and exits after 10 minutes without a connection. A page is a single file:
+`localhost` `Host` header, sets `nosniff`/`no-store`, serves one connection at a time, drops one
+that stalls for 20 s, and exits after 10 minutes without a connection. A page is a single file:
 relative references to other files on the remote host do not resolve.
+
+### Which machine `127.0.0.1` is
+
+Since Tern 0.9.16 a browser block that belongs to a remote pane loads `localhost`, `127.0.0.1` and
+`[::1]` from **that pane's host**, not from the Mac (Tern's setting `remote_localhost`: `"host"`, the
+default, or `"this_machine"`). A page served on the Mac alone is then a blank block, with no error a
+plugin could see. There is no way to ask for one page from the Mac: `cx:open` takes only the
+address, and a browser block opened from a remote pane is always that host's.
+
+So for a file of a remote host the page answers on both machines. `serve.pl` first starts
+`ssh -R 127.0.0.1:PORT:127.0.0.1:PORT <target> cat` for its own port, sends a line through it, and
+listens (which is what the plugin waits for) only when the line comes back. The page's address is
+then right whichever machine Tern asks. The details that matter:
+
+- `ExitOnForwardFailure=yes`: a remote port that is taken, or a server that forbids forwarding, ends
+  `ssh` before the line comes back. `serve.pl` exits 67, with ssh's message on stderr, and the file
+  opens in the default browser.
+- The tunnel lives as long as `serve.pl`, however that ends: `ssh` reads its input from it, so when
+  `serve.pl` is gone, `cat` ends, and `ssh` with it. Nothing is left on either machine.
+- While `ssh` connects, the port is free, not taken and silent: macOS leaves a connection to such a
+  port hanging, which would cost the plugin's probe 2 s each time.
+- Tern reaches the remote port through a loopback port of its own on the Mac, so the `Host` header
+  names that port. `serve.pl` therefore requires a loopback **name**, with any port.
+- `-S none`: its own connection, never a control master you have running.
+- With `remote_localhost` set to `"this_machine"`, and for a file on the Mac, there is no tunnel.
+
+A `localhost` link needs none of this: there the server is on the remote host, where Tern looks for
+it. The `ssh -L` forward is still made, for `"this_machine"`, for older versions of Tern, for your
+default browser, and for sign-in callbacks. An `[::1]` link is opened as `localhost`, since the
+forward listens on `127.0.0.1` while the server may listen on `::1` alone.
 
 ## The image viewer
 
@@ -106,7 +136,8 @@ on the Mac:
 
 - **Copy** runs `osascript -l JavaScript copy-image.js FILE` (AppKit's pasteboard; a page cannot put
   an image on the clipboard itself).
-- **Save** copies the file into `~/Downloads` with `O_EXCL`, so it never overwrites a file.
+- **Save** copies the file into `~/Downloads` with `O_EXCL`, so it never overwrites a file; one
+  viewer saves at most 20 copies.
 
 Measured in Tern 0.7.2's browser block: the page loads, both buttons work, and a JPEG lands on the
 clipboard as PNG and TIFF. The buttons work while `serve.pl` runs; after its 10 idle minutes a
@@ -126,12 +157,19 @@ button says so, and clicking the link again starts a new one. Without a usable `
   port, so a forward exposes the remote service on that port to local processes for as long as it
   runs. That is why OAuth forwards expire and why `allowed_ports` exists. The control sockets are
   mode 600.
+- A preview of a remote file answers on the remote host's `127.0.0.1` as well as the Mac's, for as
+  long as its server runs. Users of either machine can connect to the port, but every path starts
+  with a 128-bit random token; without it the answer is 404. Root on the remote host, or whoever
+  runs Tern's daemon there, can see the address, and so read the file, which came from that host.
+  With an image's address they could also press its buttons: Copy puts that image on your clipboard,
+  Save writes it to `~/Downloads`, 20 times at most. Neither takes a path or any content from the
+  request.
 - The viewer's two actions answer only a `POST` carrying `X-Remote-Open: 1`, a header that a page
   of another origin cannot send without a CORS preflight, which `serve.pl` never answers; an
-  `Origin`, when sent, must be the server's own. They act on the one file the server was started
-  for, and Save never overwrites a file. The page is static apart from the file name, which is
-  `[A-Za-z0-9._-]`, under a `Content-Security-Policy` that allows only its own inline code, its own
-  image and its own origin.
+  `Origin`, when sent, must be the address the request itself was sent to. They act on the one file
+  the server was started for, and Save never overwrites a file. The page is static apart from the
+  file name, which is `[A-Za-z0-9._-]`, under a `Content-Security-Policy` that allows only its own
+  inline code, its own image and its own origin.
 - The plugin acts only on a click you made or a command you ran, and only for a connected remote
   host (Render in browser also for a file on the Mac). It never types into a pane (`cx:run` is not
   used) and logs no secrets (URLs, which may carry OAuth state, are not logged).
@@ -139,6 +177,15 @@ button says so, and clicking the link again starts a new one. Without a usable `
 ## What has been verified
 
 Beyond the unit tests and the mutation harness (see [CONTRIBUTING.md](../CONTRIBUTING.md)):
+- On Tern 1.0.4 (2026-12-27), against a real SSH host: a clicked `file://` HTML link was copied and
+  served, and its address answered with the page **on the remote host**. In a browser block owned by
+  that host, an HTML page, a PDF and the image viewer loaded; Copy handed over the image, Save wrote
+  an identical file, and a 12 MB image came through whole. A clicked `localhost` link and a sign-in
+  URL each opened with their port forwarded, a request through the forward reached the remote
+  server, and List and Stop forwards showed and ended it. A taken remote port was reported with ssh's
+  own message, and killing `serve.pl` left no `ssh` and no port behind on either machine. Two
+  windows opening two previews each at the same time used four ports, and each preview returned the
+  original file on the remote host.
 
 - PDFs load in the browser block; the test suite checks that they load without error, not how they
   look.
@@ -151,7 +198,7 @@ Beyond the unit tests and the mutation harness (see [CONTRIBUTING.md](../CONTRIB
   callback server and a throwaway sign-in URL.
 - **Render in browser** (Tern 0.8.3) was run live on a file on the Mac, from the palette and from a
   key bound in `settings.json`: the browser block showed the rendered page, served from the file in
-  place. On a remote file it is covered by the unit tests and reuses the `file://` link path, but
-  has not been run live; the one part only a live run can confirm is that Tern lists a remote file
-  block under its host's panes (measured for that host's browser blocks). If it does not, the
-  command says "Cannot tell which machine holds this file".
+  place. On a file block of a remote host it was run on Tern 1.0.4: Tern lists the block under its
+  host, and the page came from the remote file, not from a file with the same path on the Mac.
+- Not exercised: an SSH server with port forwarding switched off. That the file then opens in the
+  default browser is covered by the unit tests only.

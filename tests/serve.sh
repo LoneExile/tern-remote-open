@@ -93,7 +93,14 @@ expect "extra path: 404" 404 "$(get "http://127.0.0.1:$PORT/$TOKEN/page.html/ext
 expect "traversal: 404" 404 "$(get --path-as-is "http://127.0.0.1:$PORT/$TOKEN/../page.html")"
 expect "foreign Host: 421" 421 "$(get -H 'Host: evil.example' "$base")"
 expect "foreign Host with the port: 421" 421 "$(get -H "Host: evil.example:$PORT" "$base")"
-expect "Host with another port: 421" 421 "$(get -H "Host: 127.0.0.1:$((PORT + 1))" "$base")"
+# Tern loads a remote pane's page through a port of its own, so the Host header
+# carries that port, not this server's. The name must still be loopback.
+expect "Host with another port: 200" 200 "$(get -H "Host: 127.0.0.1:$((PORT + 1))" "$base")"
+expect "localhost with another port: 200" 200 "$(get -H "Host: localhost:$((PORT + 1))" "$base")"
+expect "Host that only starts as loopback: 421" 421 "$(get -H "Host: 127.0.0.1.evil.example:$PORT" "$base")"
+expect "Host that only ends as loopback: 421" 421 "$(get -H "Host: evil.localhost:$PORT" "$base")"
+expect "Host with a port that is no number: 421" 421 "$(get -H "Host: 127.0.0.1:x" "$base")"
+expect "Host without a port: 421" 421 "$(get -H "Host: 127.0.0.1" "$base")"
 expect "no Host header: 421" 421 "$(get -H 'Host:' "$base")"
 expect "POST: 405" 405 "$(get -X POST "$base")"
 expect "PUT: 405" 405 "$(get -X PUT -d x "$base")"
@@ -112,6 +119,19 @@ kill "$PID" 2>/dev/null
 start "$tmp/blob.png" blob.png image/png 60
 expect "binary GET: 200" 200 "$(get "http://127.0.0.1:$PORT/$TOKEN/blob.png")"
 cmp -s "$tmp/out" "$tmp/blob.png" && ok || bad "binary GET: bytes are identical"
+kill "$PID" 2>/dev/null
+
+# --- a slow but steady reader gets the whole file -----------------------------
+# The time limit is for a stalled client. The same script with a 1 s limit, and a
+# download that takes about 3 s without ever stalling.
+sed 's/^my \$STALL = 20;/my $STALL = 1;/' "$SERVE" > "$tmp/serve-fast.pl"
+cmp -s "$SERVE" "$tmp/serve-fast.pl" && bad "slow reader: the limit was not found in serve.pl"
+head -c 12000000 /dev/urandom > "$tmp/big.png"
+real_serve="$SERVE"; SERVE="$tmp/serve-fast.pl"
+start "$tmp/big.png" big.png image/png 60
+SERVE="$real_serve"
+curl -s --max-time 20 --limit-rate 4M -o "$tmp/out" "http://127.0.0.1:$PORT/$TOKEN/big.png"
+cmp -s "$tmp/out" "$tmp/big.png" && ok || bad "slow reader: bytes are identical" "got $(wc -c < "$tmp/out" | tr -d ' ') bytes"
 kill "$PID" 2>/dev/null
 
 # --- the image viewer -----------------------------------------------------------
@@ -164,7 +184,13 @@ expect "copy without the header: 403" 403 "$(post copy)"
 expect "copy from another origin: 403" 403 "$(post copy -H 'X-Remote-Open: 1' -H 'Origin: http://evil.example')"
 expect "copy from another port: 403" 403 "$(post copy -H 'X-Remote-Open: 1' -H "Origin: http://127.0.0.1:$((PORT + 1))")"
 expect "copy with a foreign Host: 421" 421 "$(post copy -H 'X-Remote-Open: 1' -H 'Host: evil.example')"
+expect "copy, Origin is this port but Host is another: 403" 403 \
+  "$(post copy -H 'X-Remote-Open: 1' -H "Host: 127.0.0.1:$((PORT + 1))" -H "Origin: http://127.0.0.1:$PORT")"
+expect "copy, https Origin: 403" 403 "$(post copy -H 'X-Remote-Open: 1' -H "Origin: https://127.0.0.1:$PORT")"
 [ ! -e "$tmp/copied" ] && ok || bad "refused copies never ran the copier"
+expect "copy through Tern's own port: 200" 200 \
+  "$(post copy -H 'X-Remote-Open: 1' -H "Host: 127.0.0.1:$((PORT + 1))" -H "Origin: http://127.0.0.1:$((PORT + 1))")"
+[ -e "$tmp/copied" ] && ok || bad "copy through Tern's own port: ran the copier"
 touch "$tmp/copier-fails"
 expect "a failing copier: 500" 500 "$(post copy -H 'X-Remote-Open: 1')"
 grep -q '"ok":false' "$tmp/out" && ok || bad "a failing copier: answers not ok"
@@ -185,6 +211,92 @@ rm -rf "$tmp/dl"
 expect "save with no Downloads folder: 500" 500 "$(post save -H 'X-Remote-Open: 1')"
 grep -q 'no Downloads folder' "$tmp/out" && ok || bad "save with no Downloads folder: says so"
 kill "$PID" 2>/dev/null
+
+# A remote host can see the page's address, so it could press Save itself: one
+# viewer writes at most 20 files.
+mkdir -p "$tmp/dl"
+start "$tmp/blob.png" blob.png image/png 60 "$tmp/dl" "${COPIER[@]}"
+vbase="http://127.0.0.1:$PORT/$TOKEN"
+for _ in $(seq 1 19); do post save -H 'X-Remote-Open: 1' >/dev/null; done
+expect "the 20th save: 200" 200 "$(post save -H 'X-Remote-Open: 1')"
+expect "the 21st save: 429" 429 "$(post save -H 'X-Remote-Open: 1')"
+grep -q '"ok":false' "$tmp/out" && ok || bad "the 21st save: answers not ok"
+expect "the 21st save: no new file" 20 "$(find "$tmp/dl" -type f | wc -l | tr -d ' ')"
+kill "$PID" 2>/dev/null
+
+# --- the tunnel ---------------------------------------------------------------
+# A stub stands in for `ssh -R … cat`: it records its arguments and pid, waits as
+# long as $tmp/tunnel-delay says, then echoes its input until that ends.
+cat > "$tmp/tunnel.sh" <<EOF
+printf '%s\n' "\$@" > "$tmp/tunnel-args"
+echo \$\$ > "$tmp/tunnel-pid"
+echo "Welcome to devbox"
+sleep "\$(cat "$tmp/tunnel-delay")"
+exec cat
+EOF
+echo 0 > "$tmp/tunnel-delay"
+TUNNEL=(/bin/sh "$tmp/tunnel.sh" -R "a value with spaces")
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+alive() { # pid: running, not only waiting to be reaped (`kill -0` cannot tell)
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in '' | *Z*) return 1 ;; esac
+}
+gone() { # pid: waits up to 3 s for it to end
+  for _ in $(seq 1 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done
+  return 1
+}
+start_tunnel() { # idle wait
+  PORT="$(free_port)"
+  rm -f "$tmp/tunnel-pid"
+  "$PERL" "$SERVE" --tunnel "$2" "${#TUNNEL[@]}" "${TUNNEL[@]}" "$PORT" "$TOKEN" "$tmp/page.html" page.html text/html "$1" \
+    >/dev/null 2>"$tmp/err" &
+  PID=$!
+  pids+=("$PID")
+}
+refused() { # name args... -> exit 64
+  local n=$1; shift
+  "$PERL" "$SERVE" "$@" 40001 "$TOKEN" "$tmp/page.html" page.html text/html 5 >/dev/null 2>&1
+  expect "$n: exit 64" 64 $?
+}
+refused "tunnel, relative command" --tunnel 5 1 sh
+refused "tunnel, no command" --tunnel 5 0
+refused "tunnel, count past the arguments" --tunnel 5 99 /bin/sh
+refused "tunnel, no wait" --tunnel 0 1 /bin/cat
+refused "tunnel, control character" --tunnel 5 2 /bin/echo $'a\nb'
+
+echo 1 > "$tmp/tunnel-delay"
+start_tunnel 60 10
+sleep 0.3
+# Refused, not left waiting: on macOS a port that is taken but silent makes the
+# plugin's probe hang for its whole 2 s.
+get --max-time 0.5 "http://127.0.0.1:$PORT/$TOKEN/page.html" >/dev/null
+expect "tunnel: refuses at once until it is up" 7 $?
+for _ in $(seq 1 50); do listening "$PORT" && break; sleep 0.1; done
+expect "tunnel: 200 once it is up" 200 "$(get "http://127.0.0.1:$PORT/$TOKEN/page.html")"
+expect "tunnel: got its arguments as they are" "-R
+a value with spaces" "$(cat "$tmp/tunnel-args")"
+tpid="$(cat "$tmp/tunnel-pid")"
+alive "$tpid" && ok || bad "tunnel: stays up while serving"
+kill -9 "$PID" 2>/dev/null
+gone "$tpid" && ok || { bad "tunnel: ends when the server is killed"; kill -9 "$tpid" 2>/dev/null; }
+
+echo 0 > "$tmp/tunnel-delay"
+start_tunnel 1 10
+for _ in $(seq 1 50); do listening "$PORT" && break; sleep 0.1; done
+tpid="$(cat "$tmp/tunnel-pid")"
+wait "$PID" 2>/dev/null; expect "tunnel, idle: exits 0" 0 $?
+gone "$tpid" && ok || { bad "tunnel: ends with the idle server"; kill -9 "$tpid" 2>/dev/null; }
+
+echo 30 > "$tmp/tunnel-delay"
+start_tunnel 60 1
+wait "$PID" 2>/dev/null; expect "tunnel that never answers: exit 67" 67 $?
+grep -q 'no answer' "$tmp/err" && ok || bad "tunnel that never answers: says so"
+gone "$(cat "$tmp/tunnel-pid")" && ok || bad "tunnel that never answers: is ended"
+
+TUNNEL=(/bin/sh -c 'echo "remote port forwarding failed" >&2; exit 255')
+start_tunnel 60 10
+wait "$PID" 2>/dev/null; expect "tunnel that fails: exit 67" 67 $?
+expect "tunnel that fails: its message is on stderr" "remote port forwarding failed" "$(cat "$tmp/err")"
+listening "$PORT" && bad "tunnel that fails: does not serve" || ok
 
 # --- the port is taken --------------------------------------------------------
 start "$tmp/page.html" page.html text/html 60

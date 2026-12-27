@@ -4,6 +4,43 @@ All notable changes to Remote Open. Versions follow the `version` in `plugin.tom
 [GitHub release](https://github.com/LoneExile/tern-remote-open/releases) with a ready-to-install
 archive.
 
+## 0.3.2 - 2026-12-27
+
+Previews of remote files work again. **Update if your Tern is 0.9.16 or newer** (it is if you
+installed or updated Tern lately): with 0.3.1, a ⌘-clicked image, PDF or HTML file from a remote
+pane opened as an empty block, with no error.
+
+### Fixed
+
+- **Images, PDFs and HTML files from remote panes show up again**, and so does **Render in browser**
+  on a remote file. Since 0.9.16, Tern loads `127.0.0.1` in a remote pane's browser block from the
+  remote host instead of your Mac, where Remote Open serves the preview. The preview now answers on
+  both, over an ssh tunnel that ends with it. Nothing is installed on the remote host, and there is
+  nothing to set up. It works the same if you set Tern's `remote_localhost` to `"this_machine"`.
+- **Copy image** and **Save to Downloads** work in the viewer on these versions of Tern.
+- A large image or PDF is no longer cut off when it takes longer than 20 seconds to load.
+- Previews from several Tern windows, or several Macs, no longer all try the same few ports first.
+- An `[::1]` link opens as `localhost`, so it also works when the server on the remote host listens
+  only on IPv6.
+
+### Good to know
+
+- The SSH server must allow port forwarding for a preview inside Tern (`AllowTcpForwarding yes`, the
+  usual default). If it does not, the file opens in your default browser, as it does whenever a
+  preview cannot start.
+- While a preview is open, its address also answers on the remote host's own `127.0.0.1`, behind an
+  unguessable 128-bit token. As a limit on what that could be used for, one viewer now saves at most
+  20 copies. The
+  [security notes](https://github.com/LoneExile/tern-remote-open/blob/main/docs/how-it-works.md#security)
+  have the details.
+
+### Checked
+
+- Run end to end on Tern 1.0.4 against a real SSH host: remote HTML, PDF and image previews, both
+  viewer buttons, Render in browser, `localhost` links, a sign-in callback, and List and Stop
+  forwards. Type-checked against the plugin API of
+  [Tern 1.0.4](https://github.com/stencil-hq/tern/tree/v1.0.4).
+
 ## 0.3.1 - 2026-11-09
 
 No change to what the plugin does; it works as 0.3.0 did.

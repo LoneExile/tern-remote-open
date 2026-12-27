@@ -180,6 +180,41 @@ h.test("serve: the viewer appends the downloads directory, then the copier", fun
 	})
 end)
 
+h.test("preview_tunnel: the same port on both ends, a fixed remote command", function()
+	h.eq(argv.preview_tunnel("you@devbox", 50123), {
+		"/usr/bin/ssh", "-T", "-S", "none",
+		"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+		"-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR",
+		"-R", "127.0.0.1:50123:127.0.0.1:50123", "--", "you@devbox", "cat",
+	})
+	h.raises(function() argv.preview_tunnel("-oProxyCommand=x", 50123) end, "a target that is an option")
+	h.raises(function() argv.preview_tunnel("you@devbox", 0) end)
+	h.raises(function() argv.preview_tunnel("you@devbox", 65536) end)
+end)
+
+h.test("serve: a tunnel goes before the port, with its own length", function()
+	h.eq(argv.serve({
+		script = "/plugin/serve.pl", port = 50123, token = TOKEN32, file = "/data/cache/ab-x.png",
+		name = "x.png", content_type = "image/png", idle = 600, tunnel = "you@devbox", tunnel_wait = 20,
+	}), {
+		"/usr/bin/perl", "/plugin/serve.pl", "--tunnel", "20", "21",
+		"/usr/bin/ssh", "-T", "-S", "none",
+		"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+		"-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR",
+		"-R", "127.0.0.1:50123:127.0.0.1:50123", "--", "you@devbox", "cat",
+		"50123", TOKEN32, "/data/cache/ab-x.png", "x.png", "image/png", "600",
+	})
+	local bad = {
+		script = "/plugin/serve.pl", port = 50123, token = TOKEN32, file = "/d/x.png",
+		name = "x.png", content_type = "image/png", idle = 600, tunnel = "you@devbox", tunnel_wait = 0,
+	}
+	h.raises(function() argv.serve(bad) end, "no time to wait")
+	bad.tunnel_wait = 1000
+	h.raises(function() argv.serve(bad) end, "more than serve.pl takes")
+	bad.tunnel_wait = nil
+	h.raises(function() argv.serve(bad) end, "a tunnel without a wait")
+end)
+
 h.test("serve: refuses a half viewer, a viewer of a non-image, and a bad directory or copier", function()
 	local base = {
 		script = "/p/serve.pl", port = 50000, token = TOKEN32, file = "/d/x.png", name = "x.png",

@@ -20,6 +20,16 @@ local ALLOWED_BINARIES = {
 	["/usr/bin/perl"] = true, ["/usr/bin/uuidgen"] = true,
 }
 
+-- Luau seeds every VM by itself. The plugin once seeded from the clock, which overflowed to one
+-- constant: every window, on every Mac, then tried the same ports in the same order.
+h.test("env: ports come from the VM's own random sequence, never a reseeded one", function()
+	math.randomseed(7)
+	local want = math.random(1, 1000000)
+	math.randomseed(7)
+	local env = app.make_env({ plugin = { data = "/data" } })
+	h.eq(env.random(1, 1000000), want)
+end)
+
 -- Builds a stub `tern`, installs the plugin, and returns the tools to drive it.
 local function setup(opts)
 	opts = opts or {}
@@ -136,6 +146,17 @@ local function setup(opts)
 				return (opts.panes or {})[id]
 			end,
 		}
+		-- Tern's settings: `opts.remote_localhost` ("host" is Tern's default), or
+		-- "raises" for a Tern that does not know the key.
+		cx.settings = {
+			get = function(_, key)
+				h.eq(key, "remote_localhost")
+				if opts.remote_localhost == "raises" then
+					error("unknown setting")
+				end
+				return opts.remote_localhost or "host"
+			end,
+		}
 		function cx.toast(_, level, title, sub)
 			table.insert(s.toasts, { level = level, title = title, sub = sub })
 		end
@@ -229,6 +250,17 @@ end
 local FREE = { status = 1, stdout = "", stderr = "", timed_out = false }
 local DEAD = { status = 255, stdout = "", stderr = "no master", timed_out = false }
 
+-- A serve.pl command line without its tunnel, and the tunnel's command (or nil).
+local function served(cmd)
+	if cmd[3] ~= "--tunnel" then
+		return cmd, nil
+	end
+	local count = tonumber(cmd[5])
+	local rest = { cmd[1], cmd[2] }
+	table.move(cmd, 6 + count, #cmd, 3, rest)
+	return rest, table.move(cmd, 6, 5 + count, 1, {})
+end
+
 h.test("install registers a link route, an open route and the three commands, and touches no process on an empty state", function()
 	local s = setup()
 	h.truthy(s.link, "route.link handler")
@@ -274,21 +306,68 @@ h.test("file: the handler claims the click at once; scp, then a local server, th
 	h.eq(s.procs[1].opts.timeout_ms, 120000)
 	s.drain()
 	h.eq(s.kinds(), { "scp", "uuidgen", "serve", "nc" })
-	local port = tonumber(s.ran[3][3])
+	local port = tonumber((served(s.ran[3]))[3])
 	h.truthy(port >= 49152 and port <= 65535, "a random high port")
 	h.eq(s.ran[3], argv.serve({
 		script = "/plugin/serve.pl", port = port, token = TOKEN, file = dest, name = "report.html",
-		content_type = "text/html; charset=utf-8", idle = 600,
+		content_type = "text/html; charset=utf-8", idle = 600, tunnel = "you@devbox", tunnel_wait = 20,
 	}))
 	h.eq(s.opened, { serve.url(port, TOKEN, "report.html") })
 	h.eq(#s.held, 1, "the server keeps running")
+end)
+
+h.test("file: the copy answers on the remote host too, at the port in the page's address", function()
+	-- Tern loads 127.0.0.1 from the pane's host (its default since 0.9.16).
+	for _, click in {
+		function(s) s.click("file:///home/you/report.html") end,
+		function(s) s.click("file:///home/you/diagram.png") end,
+		function(s) s.open_file("/home/you/diagram.png") end,
+	} do
+		local s = setup()
+		click(s)
+		s.drain()
+		local rest, tunnel = served(s.ran[3])
+		h.eq(tunnel, argv.preview_tunnel("you@devbox", tonumber(rest[3])))
+		h.truthy(string.find(s.opened[1], "http://127.0.0.1:" .. rest[3] .. "/", 1, true) == 1, s.opened[1])
+	end
+end)
+
+h.test("file: no tunnel when Tern loads localhost from the Mac", function()
+	local s = setup({ remote_localhost = "this_machine" })
+	s.click("file:///home/you/report.html")
+	s.drain()
+	local _, tunnel = served(s.ran[3])
+	h.eq(tunnel, nil)
+	h.eq(#s.opened, 1)
+end)
+
+h.test("file: a Tern without that setting still gets the tunnel", function()
+	local s = setup({ remote_localhost = "raises" })
+	s.click("file:///home/you/report.html")
+	s.drain()
+	local _, tunnel = served(s.ran[3])
+	h.truthy(tunnel)
+	h.eq(#s.opened, 1)
+end)
+
+h.test("file: a tunnel that fails sends the copy to the default browser, with the reason logged", function()
+	local s = setup()
+	s.click("file:///home/you/a.pdf")
+	s.drain({
+		serve = { status = 67, stdout = "", stderr = "Error: remote port forwarding failed for listen port 50000\n", timed_out = false },
+		nc = FREE,
+	})
+	h.eq(s.kinds(), { "scp", "uuidgen", "serve", "nc", "open" })
+	h.eq(s.opened, {})
+	h.truthy(string.find(s.toasts[#s.toasts].title, "default browser", 1, true))
+	h.truthy(string.find(s.warns[1], "remote port forwarding failed", 1, true))
 end)
 
 h.test("file: the served name is the cleaned file name", function()
 	local s = setup()
 	s.click("file:///home/you/my%20report%20(1).html")
 	s.drain()
-	local port = tonumber(s.ran[3][3])
+	local port = tonumber((served(s.ran[3]))[3])
 	h.eq(s.opened, { serve.url(port, TOKEN, "my_report__1_.html") })
 end)
 
@@ -298,7 +377,7 @@ h.test("file: every file type is served with its content type", function()
 		local s = setup()
 		s.click("file:///home/you/x." .. ext)
 		s.drain()
-		h.eq(s.ran[3][7], ctype, ext)
+		h.eq((served(s.ran[3]))[7], ctype, ext)
 		h.eq(#s.opened, 1, ext)
 	end
 end)
@@ -371,7 +450,8 @@ end)
 local COPIER = { "/usr/bin/osascript", "-l", "JavaScript", "/plugin/copy-image.js" }
 
 -- The tail serve.pl gets for the viewer, or nil when it was started without one.
-local function viewer_args(serve_argv)
+local function viewer_args(cmd)
+	local serve_argv = served(cmd)
 	if #serve_argv == 8 then
 		return nil
 	end
@@ -384,7 +464,7 @@ h.test("image: served in the viewer, Save into ~/Downloads, Copy by copy-image.j
 	s.drain()
 	h.eq(s.kinds(), { "scp", "uuidgen", "serve", "nc" })
 	h.eq(viewer_args(s.ran[3]), { "/Users/you/Downloads", table.unpack(COPIER) })
-	local port = tonumber(s.ran[3][3])
+	local port = tonumber((served(s.ran[3]))[3])
 	h.eq(s.opened, { serve.url(port, TOKEN, "diagram.png") })
 end)
 
@@ -457,9 +537,11 @@ h.test("render: an HTML file of a remote host is fetched and shown, as a clicked
 	h.eq(s.procs[1].argv, argv.scp("you@devbox", path, dest))
 	s.drain()
 	h.eq(s.kinds(), { "scp", "uuidgen", "serve", "nc" })
-	h.eq(s.ran[3][5], dest, "the fetched copy is served")
-	h.eq(s.ran[3][7], "text/html; charset=utf-8")
-	h.eq(s.opened, { serve.url(tonumber(s.ran[3][3]), TOKEN, "report.html") })
+	local cmd, tunnel = served(s.ran[3])
+	h.eq(cmd[5], dest, "the fetched copy is served")
+	h.eq(cmd[7], "text/html; charset=utf-8")
+	h.eq(tunnel, argv.preview_tunnel("you@devbox", tonumber(cmd[3])))
+	h.eq(s.opened, { serve.url(tonumber(cmd[3]), TOKEN, "report.html") })
 end)
 
 h.test("render: an HTML file on the Mac is served where it is, with no copy", function()
@@ -472,6 +554,7 @@ h.test("render: an HTML file on the Mac is served where it is, with no copy", fu
 	s.render()
 	s.drain()
 	h.eq(s.kinds(), { "uuidgen", "serve", "nc" })
+	h.eq(select(2, served(s.ran[2])), nil, "nothing to tunnel to")
 	h.eq(s.ran[2][5], path)
 	h.eq(s.opened, { serve.url(tonumber(s.ran[2][3]), TOKEN, "My_Page.htm") })
 	h.eq(#s.toasts, 0)
@@ -568,7 +651,9 @@ h.test("local: a port that never answers is reported and nothing opens", functio
 	h.eq(s.opened, {})
 end)
 
-h.test("local: an [::1] link is opened as 127.0.0.1 and forwarded from [::1]", function()
+h.test("local: an [::1] link is opened as localhost and forwarded from [::1]", function()
+	-- The forward listens on the Mac's 127.0.0.1; a server on the remote host may
+	-- listen on ::1 alone. `localhost` reaches it from either machine.
 	local s = setup()
 	s.click("http://[::1]:5173/app")
 	s.drain({ nc = function(_, n)
@@ -578,7 +663,7 @@ h.test("local: an [::1] link is opened as 127.0.0.1 and forwarded from [::1]", f
 		return fakes.ok()
 	end })
 	h.truthy(table.find(s.ran[2], "127.0.0.1:5173:[::1]:5173"))
-	h.eq(s.opened, { "http://127.0.0.1:5173/app" })
+	h.eq(s.opened, { "http://localhost:5173/app" })
 end)
 
 h.test("local: a forward that is already ours is reused with no new toast", function()
