@@ -4,6 +4,20 @@ All notable changes to Remote Open. Versions follow the `version` in `plugin.tom
 [GitHub release](https://github.com/LoneExile/tern-remote-open/releases) with a ready-to-install
 archive.
 
+## 0.3.4 - 2026-12-27
+
+### Fixed
+
+- **"Port … is already in use on this Mac" no longer gives a wrong tip.** It told you to hold ⌥ and
+  click, but Tern then opens the link in your default browser, on the very program that already uses
+  the port. It now says to stop that program and click the link again.
+
+### Documentation
+
+- The [README](https://github.com/LoneExile/tern-remote-open#readme) is rewritten to be easier to
+  follow, with a picture of how Remote Open works, a three-step start that checks your ssh first, and
+  a page to try it on. It also says what recent versions of Tern already do without the plugin.
+
 ## 0.3.3 - 2026-12-27
 
 A follow-up to [0.3.2](https://github.com/LoneExile/tern-remote-open/releases/tag/v0.3.2), which made

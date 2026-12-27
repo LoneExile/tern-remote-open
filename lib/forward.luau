@@ -63,6 +63,9 @@ local PROBE_DELAY_MS = 150
 -- Readiness polling of a starting forward: up to 100 x 250 ms.
 local READY_POLLS = 100
 local READY_DELAY_MS = 250
+-- No "hold ⌥" here: with its default settings Tern then opens the link in the
+-- default browser, on the very program that has the port.
+local BUSY_ADVICE = "Stop the program that uses it, then click the link again"
 
 local inflight: { [number]: { Done } } = {}
 
@@ -121,7 +124,7 @@ function forward.ensure(env: Env, cfg: config.Config, req: Request, cx: WindowCx
 		fail(
 			"port_in_use",
 			string.format("Port %d is already in use on this Mac", port),
-			"Stop what listens on it, or hold ⌥ to open the link as Tern normally does",
+			BUSY_ADVICE,
 			cx2
 		)
 	end
@@ -206,7 +209,7 @@ function forward.ensure(env: Env, cfg: config.Config, req: Request, cx: WindowCx
 					ok = false,
 					code = "port_in_use",
 					title = string.format("Port %d is already in use on this Mac", port),
-					detail = "Stop what listens on it, or hold ⌥ to open the link as Tern normally does",
+					detail = BUSY_ADVICE,
 				}, cx3)
 			elseif res.timed_out then
 				settle({ ok = false, code = "ssh", title = string.format("Timed out connecting to %s", req.host_name) }, cx3)
