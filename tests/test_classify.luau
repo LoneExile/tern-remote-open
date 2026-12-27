@@ -201,7 +201,8 @@ local function open(path, opts, hosts, c)
 	return classify.plan_open(
 		{ path = path, host = opts.host or "devbox", how = "default", origin = opts.origin or "link" },
 		hosts or { fakes.host() },
-		c or DEFAULT
+		c or DEFAULT,
+		41 -- the pane in focus: Tern focuses the clicked one first
 	)
 end
 
@@ -256,8 +257,8 @@ h.test("render: a page in a file block of a connected remote host is the same fi
 end)
 
 h.test("render: a page on the Mac is shown where it is, under a cleaned name", function()
-	local p = render("/Users/you/My Page.html", { fakes.host({ kind = "local", name = "you", address = false }) })
-	h.eq(p, { kind = "show", path = "/Users/you/My Page.html", name = "My_Page.html", ext = "html" })
+	local p = render("/Users/you/My Page.html", { fakes.host({ id = 0, kind = "local", name = "you", address = false }) })
+	h.eq(p, { kind = "show", pane = 41, host_id = 0, path = "/Users/you/My Page.html", name = "My_Page.html", ext = "html" })
 end)
 
 h.test("render: anything but a page in a file block is refused", function()

@@ -102,9 +102,10 @@ relative references to other files on the remote host do not resolve.
 
 Since Tern 0.9.16 a browser block that belongs to a remote pane loads `localhost`, `127.0.0.1` and
 `[::1]` from **that pane's host**, not from the Mac (Tern's setting `remote_localhost`: `"host"`, the
-default, or `"this_machine"`). A page served on the Mac alone is then a blank block, with no error a
-plugin could see. There is no way to ask for one page from the Mac: `cx:open` takes only the
-address, and a browser block opened from a remote pane is always that host's.
+default, or `"this_machine"`). A page served on the Mac alone then fails to load: an image or HTML
+page leaves the block empty but for a line such as `cannot connect to 127.0.0.1:… Connection
+refused`, and a plugin is told nothing. There is no way to ask for one page from the Mac: `cx:open`
+takes only the address, and a browser block opened from a remote pane is always that host's.
 
 So for a file of a remote host the page answers on both machines. `serve.pl` first starts
 `ssh -R 127.0.0.1:PORT:127.0.0.1:PORT <target> cat` for its own port, sends a line through it, and
@@ -127,6 +128,24 @@ A `localhost` link needs none of this: there the server is on the remote host, w
 it. The `ssh -L` forward is still made, for `"this_machine"`, for older versions of Tern, for your
 default browser, and for sign-in callbacks. An `[::1]` link is opened as `localhost`, since the
 forward listens on `127.0.0.1` while the server may listen on `::1` alone.
+
+### Beside which pane
+
+`cx:open` puts the page beside the pane that has **focus at that moment**, and that pane's host is
+the one its `127.0.0.1` means. The copy, the tunnel or the forward takes seconds, in which you can
+switch to another host. There the port is nobody's, or worse, another program's, and a sign-in
+callback would go to that host. So every plan carries the pane it was asked for in and that pane's
+host, and `app.luau` checks both just before it opens anything:
+
+- It focuses that pane first (`cx.layout:focus`), as Tern itself does when it opens a clicked link,
+  and only if the focus is elsewhere.
+- It then opens the page only if the pane in focus is on that host. If the pane was closed and the
+  focus is on another host, a file opens in the default browser and a link opens nowhere, with a
+  toast that says so.
+- With `link_target` set to `"Browser"`, pages open in your default browser on the Mac, where the
+  forward and the preview answer, so the focus is left alone.
+- An image path reaches the plugin without its pane (`OpenRequest` names only the host), but Tern
+  has focused the clicked pane by then, so the pane in focus is the one.
 
 ## The image viewer
 
@@ -186,9 +205,16 @@ Beyond the unit tests and the mutation harness (see [CONTRIBUTING.md](../CONTRIB
   own message, and killing `serve.pl` left no `ssh` and no port behind on either machine. Two
   windows opening two previews each at the same time used four ports, and each preview returned the
   original file on the remote host.
+- Switching to another remote host while a page loads (Tern 1.0.4, 2026-12-27, two attached hosts):
+  for a file, an image path, Render in browser, a `localhost` link and a sign-in URL, the page
+  opened beside the clicked pane, on its host. Version 0.3.2, run the same way, opened the file, the
+  image and both links on the other host. With the clicked pane closed meanwhile, a `localhost` link
+  opened nothing and said so; that a file then goes to the default browser is covered by the unit
+  tests only.
 
-- PDFs load in the browser block; the test suite checks that they load without error, not how they
-  look.
+- PDFs show in the browser block: on Tern 1.0.4 a capture of a remote host's block had the drawn
+  page, and without the tunnel it had Tern's `cannot connect` line instead. (The block's state is the
+  same in both cases: no title, no error. Only a capture tells them apart.)
 - Clicking an image that Tern itself draws (an inline image in an agent chat, a file block's
   preview) reaches this plugin only when Tern routes it as a file open of a remote path; not
   exercised.

@@ -128,6 +128,10 @@ local function setup(opts)
 	end
 
 	s.hosts = opts.hosts or { fakes.host() }
+	-- The pane in focus (`opts.focused`, false for none). A test moves it with `s.focus = …`.
+	s.focus = if opts.focused == nil then 41 else (opts.focused or nil)
+	s.focus_moves = 0
+	s.opened_at = {}
 	local cx_n = 0
 	function s.new_cx()
 		cx_n += 1
@@ -137,24 +141,36 @@ local function setup(opts)
 				return s.hosts
 			end,
 		}
-		-- The focused pane and the panes it can look up: `opts.focused`, `opts.panes`.
+		-- The focused pane and the panes it can look up: `s.focus`, `opts.panes`.
 		cx.session = {
 			focused = function()
-				return opts.focused
+				return s.focus
 			end,
 			pane = function(_, id)
 				return (opts.panes or {})[id]
 			end,
 		}
-		-- Tern's settings: `opts.remote_localhost` ("host" is Tern's default), or
-		-- "raises" for a Tern that does not know the key.
+		-- As Tern does: any pane of any host, and nothing at all for a pane that is gone.
+		cx.layout = {
+			focus = function(_, id)
+				for _, host in s.hosts do
+					if table.find(host.panes, id) then
+						s.focus = id
+						s.focus_moves += 1
+					end
+				end
+			end,
+		}
+		-- Tern's settings: `opts.remote_localhost` and `opts.link_target`, else Tern's
+		-- defaults; "raises" for a Tern that does not know the key.
 		cx.settings = {
 			get = function(_, key)
-				h.eq(key, "remote_localhost")
-				if opts.remote_localhost == "raises" then
+				local defaults = { remote_localhost = "host", link_target = "Tern" }
+				h.truthy(defaults[key], "unexpected setting " .. tostring(key))
+				if opts[key] == "raises" then
 					error("unknown setting")
 				end
-				return opts.remote_localhost or "host"
+				return opts[key] or defaults[key]
 			end,
 		}
 		function cx.toast(_, level, title, sub)
@@ -165,8 +181,9 @@ local function setup(opts)
 				error("cannot open")
 			end
 			table.insert(s.opened, target)
+			table.insert(s.opened_at, s.focus or 0)
 		end
-		-- No `browser` or `layout`: a call to either would raise and fail the test.
+		-- No `browser`: a call to it would raise and fail the test.
 		return cx
 	end
 
@@ -566,7 +583,7 @@ h.test("render: other files, other blocks and no focus are refused with a toast 
 		{ focused = 41, panes = { [41] = file_pane("/home/you/logo.svg") } },
 		{ focused = 41, panes = { [41] = { pane = 41, kind = "git", path = "/home/you/site.html", title = "g", cwd = "" } } },
 		{ focused = 41, panes = { [41] = { pane = 41, kind = "terminal", title = "zsh", cwd = "/home/you" } } },
-		{ focused = nil, panes = {} },
+		{ focused = false, panes = {} },
 	}
 	for i, c in cases do
 		local s = setup(c)
@@ -606,7 +623,111 @@ h.test("render: the command shows in the palette only on an HTML file block", fu
 	h.eq(shown({ focused = 41, panes = { [41] = file_pane("/home/you/INDEX.HTML") } }), true)
 	h.eq(shown({ focused = 41, panes = { [41] = file_pane("/home/you/notes.md") } }), false)
 	h.eq(shown({ focused = 41, panes = { [41] = { pane = 41, kind = "browser", url = "http://x/a.html", title = "b", cwd = "" } } }), false)
-	h.eq(shown({ focused = nil }), false)
+	h.eq(shown({ focused = false }), false)
+end)
+
+-- Tern opens a page beside the pane in focus, and loads the page's localhost from that
+-- pane's host. Fetching and forwarding take seconds, in which the user can go anywhere.
+local HOST_A, HOST_A2, HOST_B, ON_MAC = 41, 42, 51, 7
+local function two_hosts(opts)
+	opts = opts or {}
+	opts.hosts = {
+		fakes.host({ id = 0, name = "you", kind = "local", address = false, panes = { ON_MAC } }),
+		fakes.host({ id = 1, panes = { HOST_A, HOST_A2 } }),
+		fakes.host({ id = 2, name = "other", address = "you@other", panes = { HOST_B } }),
+	}
+	opts.panes = opts.panes or { [HOST_A] = file_pane("/home/you/a.html") }
+	return setup(opts)
+end
+local function port_answers(_, n)
+	return if n == 1 then FREE else fakes.ok()
+end
+local WAYS = {
+	{ name = "a file link", go = function(s) s.click("file:///home/you/report.html") end, file = true },
+	{ name = "an image path", go = function(s) s.open_file("/home/you/a.png") end, file = true },
+	{ name = "Render in browser", go = function(s) s.render() end, file = true },
+	{ name = "a localhost link", go = function(s) s.click("http://localhost:8765/") end, nc = port_answers },
+	{ name = "a sign-in link", go = function(s) s.click(KEYCLOAK) end, nc = FREE },
+}
+
+h.test("focus: every page opens beside the pane it was asked for in, wherever the focus went", function()
+	for _, way in WAYS do
+		for _, elsewhere in { HOST_B, HOST_A2, ON_MAC } do
+			local s = two_hosts()
+			way.go(s)
+			s.focus = elsewhere
+			s.drain({ nc = way.nc })
+			h.eq(s.opened_at, { HOST_A }, way.name .. ", focus on " .. elsewhere)
+		end
+	end
+end)
+
+h.test("focus: a page of a file on the Mac opens beside its block, not on a remote host", function()
+	local s = two_hosts({ focused = ON_MAC, panes = { [ON_MAC] = file_pane("/Users/you/a.html", ON_MAC) } })
+	s.render()
+	s.focus = HOST_B
+	s.drain()
+	h.eq(s.opened_at, { ON_MAC })
+end)
+
+h.test("focus: it is left alone when the user stayed", function()
+	for _, way in WAYS do
+		local s = two_hosts()
+		way.go(s)
+		s.drain({ nc = way.nc })
+		h.eq(s.opened_at, { HOST_A }, way.name)
+		h.eq(s.focus_moves, 0, way.name)
+	end
+end)
+
+h.test("focus: when the pane was closed, nothing opens on another host", function()
+	for _, way in WAYS do
+		local s = two_hosts()
+		way.go(s)
+		s.hosts[2].panes = { HOST_A2 }
+		s.focus = HOST_B
+		s.drain({ nc = way.nc })
+		h.eq(s.opened, {}, way.name)
+		h.eq(s.focus, HOST_B, way.name)
+		local last = s.toasts[#s.toasts]
+		if way.file then
+			h.eq(s.kinds()[#s.ran], "open", way.name .. ": the copy goes to the default browser")
+			h.truthy(string.find(last.title, "default browser", 1, true), last.title)
+		else
+			h.eq(last.level, "error", way.name)
+			h.eq(last.title, "The pane you clicked in is closed", way.name)
+		end
+	end
+end)
+
+h.test("focus: when the pane was closed but its host is in focus, the page opens there", function()
+	for _, way in WAYS do
+		local s = two_hosts()
+		way.go(s)
+		s.hosts[2].panes = { HOST_A2 }
+		s.focus = HOST_A2
+		s.drain({ nc = way.nc })
+		h.eq(s.opened_at, { HOST_A2 }, way.name)
+	end
+end)
+
+h.test("focus: when Tern opens web links in the default browser, the user is not moved", function()
+	for _, way in WAYS do
+		local s = two_hosts({ link_target = "Browser" })
+		way.go(s)
+		s.focus = HOST_B
+		s.drain({ nc = way.nc })
+		h.eq(#s.opened, 1, way.name)
+		h.eq(s.focus, HOST_B, way.name)
+	end
+end)
+
+h.test("focus: a Tern without the link_target setting is treated as opening links itself", function()
+	local s = two_hosts({ link_target = "raises" })
+	s.click("file:///home/you/report.html")
+	s.focus = HOST_B
+	s.drain()
+	h.eq(s.opened_at, { HOST_A })
 end)
 
 h.test("local: forward, wait for the port, then Tern opens the link", function()

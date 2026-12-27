@@ -54,7 +54,7 @@ tern plugin install github.com/LoneExile/tern-remote-open
   home.file."Library/Application Support/Tern/plugins/remote-open".source = pkgs.fetchFromGitHub {
     owner = "LoneExile";
     repo = "tern-remote-open";
-    rev = "v0.3.2";
+    rev = "v0.3.3";
     hash = "";   # build once; Nix prints the hash to put here
   };
 }
@@ -89,6 +89,10 @@ only there; links in local panes and on disconnected hosts stay Tern's. Hold **�
 to get Tern's normal handling of any link.
 
 An image path printed without `file://` works too, and always opens in the viewer.
+
+The page opens beside the pane you clicked in. If you have moved on by the time it is ready, Remote
+Open takes you back to that pane: beside a pane of another host, the page would look for its files
+and ports on the wrong machine.
 
 ### The image viewer
 
@@ -168,6 +172,7 @@ Run **Reload plugins** from the command palette, or restart Tern. `tern plugin l
 | **Port 8765 is already in use on this Mac** | Something on the Mac listens on that port. Stop it, or hold ⌥ and click to let Tern open the link. |
 | **Port 8765 did not answer** | The forward is up, but nothing on the remote host accepted the connection. Is the server running? |
 | **Port 8765 is not allowed** | The port is not in `allowed_ports`. |
+| **The pane you clicked in is closed** | The page belongs beside that pane, so nothing was opened. Click the link again in a pane that is open. |
 | **Opened … in the default browser** | The preview could not be shown in Tern, so the page went to your default browser. For a remote file, the usual cause is an SSH server that forbids port forwarding (`AllowTcpForwarding no`, or `local`); the reason is in Tern's log: `grep "preview server unavailable" ~/Library/Logs/Tern/tern.log`. |
 | **Data directory path is too long for ssh** | Set `control_dir` to a shorter path. |
 | **Not an HTML file** | Render in browser needs an `.html` or `.htm` file block in focus. |

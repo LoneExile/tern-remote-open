@@ -9,6 +9,7 @@ local check = require("./check")
 local classify = require("./classify")
 local config = require("./config")
 local forward = require("./forward")
+local hostlib = require("./hosts")
 local serve = require("./serve")
 local text = require("./text")
 
@@ -104,19 +105,43 @@ function app.load_config(t: Tern): config.Config
 	return result.config
 end
 
+-- One of Tern's settings; nil when this Tern does not have it.
+local function setting(cx: WindowCx, key: string): any
+	local known, value = pcall(function(): any
+		return cx.settings:get(key)
+	end)
+	return if known then value else nil
+end
+
 -- Whether Tern loads 127.0.0.1 in a remote pane's browser block from this Mac
 -- (its setting "Remote panes reach localhost on"; the remote host by default).
 local function localhost_is_mac(cx: WindowCx): boolean
-	local known, value = pcall(function(): any
-		return cx.settings:get("remote_localhost")
-	end)
-	return known and value == "this_machine"
+	return setting(cx, "remote_localhost") == "this_machine"
 end
 
--- Opens the copy in Tern's browser block, through the preview server; when the
--- server cannot start, in the macOS default browser, and says so. `target`: the
--- ssh target of the host the copy came from, nil for a file of this Mac.
-local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, name: string, ext: string, target: string?)
+-- Tern opens a page beside the pane in focus, and that pane's host is where the
+-- page's localhost is. By now the user may be on another host, where the port is
+-- someone else's or nobody's; so this returns to the pane the page was asked for
+-- in, as Tern does for links it opens itself. False when that pane is closed and
+-- the focus is not on its host: then nothing may open. (With web links set to open
+-- in the default browser there is no pane involved, and nobody is moved.)
+local function return_to_pane(cx: WindowCx, plan: classify.Plan): boolean
+	if setting(cx, "link_target") == "Browser" then
+		return true
+	end
+	if plan.pane ~= nil and cx.session:focused() ~= plan.pane then
+		cx.layout:focus(plan.pane) -- does nothing for a closed pane
+	end
+	local focused = cx.session:focused()
+	local host = if focused ~= nil then hostlib.host_for_pane(cx.hosts:list(), focused) else nil
+	return host ~= nil and host.id == plan.host_id
+end
+
+-- Opens `copy` (the file of `plan`) in Tern's browser block, through the preview
+-- server; when that cannot be, in the macOS default browser, and says so.
+local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, plan: classify.Plan)
+	-- `target`: the ssh target of the host the copy came from, nil for a file of this Mac.
+	local name, ext, target = plan.name or "file", plan.ext or "", plan.target
 	local function fallback(cx2: WindowCx?, why: string?)
 		ctx.t.log.warn("remote-open: preview server unavailable: " .. (why or "unknown"))
 		ctx.env.run(argv.open(copy), 10000, cx2, function(res: forward.RunResult, cx3: WindowCx?)
@@ -142,6 +167,9 @@ local function open_copy(ctx: Ctx, cx: WindowCx, copy: string, name: string, ext
 		local page = result.url
 		if result.ok and page ~= nil and cx2 ~= nil then
 			local opened, err = pcall(function()
+				if not return_to_pane(cx2, plan) then
+					error("the pane it was opened from is closed", 0)
+				end
 				cx2:open(page)
 			end)
 			if not opened then
@@ -177,7 +205,7 @@ local function start_file(ctx: Ctx, plan: classify.Plan, cx: WindowCx)
 			return
 		end
 		if cx2 ~= nil then
-			open_copy(ctx, cx2, dest, name, plan.ext or "", plan.target)
+			open_copy(ctx, cx2, dest, plan)
 		end
 	end)
 end
@@ -239,8 +267,12 @@ local function start_forward(ctx: Ctx, cfg: config.Config, plan: classify.Plan, 
 		local open_url = plan.open_url or ""
 		local function open_now(cx3: WindowCx?)
 			-- Tern's own open of a web link: its browser block, per `link_target`.
-			if cx3 ~= nil then
+			if cx3 == nil then
+				return
+			elseif return_to_pane(cx3, plan) then
 				cx3:open(open_url)
+			else
+				toast(cx3, "error", "The pane you clicked in is closed", "Nothing was opened; click the link again")
 			end
 		end
 		if plan.kind == "oauth" then
@@ -281,7 +313,7 @@ local function act(ctx: Ctx, cfg: config.Config, plan: classify.Plan, cx: Window
 		start_file(ctx, plan, cx)
 		return { handled = true }
 	elseif plan.kind == "show" then
-		open_copy(ctx, cx, plan.path or "", plan.name or "file", plan.ext or "")
+		open_copy(ctx, cx, plan.path or "", plan)
 		return { handled = true }
 	else
 		start_forward(ctx, cfg, plan, cx)
@@ -296,7 +328,7 @@ end
 
 local function on_open(ctx: Ctx, req: OpenRequest, cx: WindowCx): RouteDecision?
 	local cfg = app.load_config(ctx.t)
-	return act(ctx, cfg, classify.plan_open(req, cx.hosts:list(), cfg), cx)
+	return act(ctx, cfg, classify.plan_open(req, cx.hosts:list(), cfg, cx.session:focused()), cx)
 end
 
 -- Render in browser: the page in the focused file block, in Tern's browser block.

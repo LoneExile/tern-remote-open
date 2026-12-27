@@ -26,6 +26,9 @@ export type Link = {
 
 export type Plan = {
 	kind: "pass" | "no_target" | "refuse" | "file" | "show" | "local" | "oauth",
+	-- What opens belongs beside this pane, on this host (`ManagedHost.id`).
+	pane: number?,
+	host_id: number?,
 	-- The Tern host's display name, cleaned for a toast.
 	host_name: string?,
 	target: string?,
@@ -80,12 +83,14 @@ local function open_url_for(input: string, parsed: url.Parsed): string
 	return string.format("%s://localhost:%d%s", parsed.scheme, parsed.port or 0, rest)
 end
 
--- The plan for fetching `file_path` from `host` over `target`.
-local function file_plan(host: ManagedHost, target: string, file_path: string): Plan
+-- The plan for fetching `file_path` from `host` over `target`, asked for in `pane`.
+local function file_plan(host: ManagedHost, pane: number?, target: string, file_path: string): Plan
 	local base = string.match(file_path, "([^/]*)$") or "file"
 	local name = text.safe_name(base, MAX_NAME)
 	return {
 		kind = "file",
+		pane = pane,
+		host_id = host.id,
 		host_name = text.clean(host.name, 60),
 		target = target,
 		path = file_path,
@@ -137,7 +142,7 @@ function classify.plan(link: Link, host_list: { ManagedHost }, cfg: config.Confi
 	end
 
 	if kind == "file" and file_path ~= nil then
-		return file_plan(host, target, file_path)
+		return file_plan(host, link.pane, target, file_path)
 	end
 
 	if loopback ~= nil and loopback.port ~= nil and loopback.host ~= nil then
@@ -152,6 +157,8 @@ function classify.plan(link: Link, host_list: { ManagedHost }, cfg: config.Confi
 		end
 		return {
 			kind = kind :: "local" | "oauth",
+			pane = link.pane,
+			host_id = host.id,
 			host_name = host_name,
 			target = target,
 			port = port,
@@ -167,8 +174,14 @@ end
 -- A file open (`tern.route.open`): an image path clicked in a pane of a
 -- connected remote host (origin `link`: a path printed in a terminal, or a file
 -- link no link route claimed) is fetched and shown in the image viewer. Every
--- other open, and any image opened another way, is left to Tern.
-function classify.plan_open(req: OpenRequest, host_list: { ManagedHost }, cfg: config.Config): Plan
+-- other open, and any image opened another way, is left to Tern. The request does
+-- not name its pane; Tern has focused it by then: `focused`.
+function classify.plan_open(
+	req: OpenRequest,
+	host_list: { ManagedHost },
+	cfg: config.Config,
+	focused: number?
+): Plan
 	if req.origin ~= "link" or not serve.VIEWER[extension(req.path)] or not check.abs_path(req.path) then
 		return PASS
 	end
@@ -180,7 +193,7 @@ function classify.plan_open(req: OpenRequest, host_list: { ManagedHost }, cfg: c
 	if target == nil then
 		return { kind = "no_target", host_name = text.clean(host.name, 60) }
 	end
-	return file_plan(host, target, req.path)
+	return file_plan(host, focused, target, req.path)
 end
 
 -- Whether `info` (a pane from `cx.session:pane`) is a file block showing a page
@@ -214,7 +227,14 @@ function classify.plan_render(info: PaneInfo?, host_list: { ManagedHost }, cfg: 
 	end
 	if host.kind == "local" then
 		local base = string.match(path, "([^/]*)$") or "file"
-		return { kind = "show", path = path, name = text.safe_name(base, MAX_NAME), ext = extension(path) }
+		return {
+			kind = "show",
+			pane = info.pane,
+			host_id = host.id,
+			path = path,
+			name = text.safe_name(base, MAX_NAME),
+			ext = extension(path),
+		}
 	end
 	local host_name = text.clean(host.name, 60)
 	if not hostlib.eligible(host) then
@@ -224,7 +244,7 @@ function classify.plan_render(info: PaneInfo?, host_list: { ManagedHost }, cfg: 
 	if target == nil then
 		return { kind = "no_target", host_name = host_name }
 	end
-	return file_plan(host, target, path)
+	return file_plan(host, info.pane, target, path)
 end
 
 return classify

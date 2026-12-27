@@ -4,11 +4,34 @@ All notable changes to Remote Open. Versions follow the `version` in `plugin.tom
 [GitHub release](https://github.com/LoneExile/tern-remote-open/releases) with a ready-to-install
 archive.
 
+## 0.3.3 - 2026-12-27
+
+A follow-up to [0.3.2](https://github.com/LoneExile/tern-remote-open/releases/tag/v0.3.2), which made
+previews of remote files work again on Tern 0.9.16 and newer. If you still have 0.3.1 or older, you
+get both.
+
+### Fixed
+
+- **A page no longer opens on the wrong host when you switch hosts while it loads.** If you clicked
+  something on one remote host and moved to another before it was ready, the page opened beside the
+  pane you had moved to, and looked for its preview or its port on that host. A sign-in link would
+  have sent its callback there too. Remote Open now goes back to the pane you clicked in and opens
+  the page beside it. This covers files, images, **Render in browser**, `localhost` links and
+  sign-in links.
+- If you closed that pane in the meantime, nothing opens on another host: a file goes to your
+  default browser, and for a link a message asks you to click it again.
+
+### Good to know
+
+- Going back to the pane moves your focus, also when you only switched to another pane or tab of the
+  same host. If you do not want that, set Tern's `link_target` to `"Browser"`: pages then open in
+  your default browser and your focus stays where it is.
+
 ## 0.3.2 - 2026-12-27
 
 Previews of remote files work again. **Update if your Tern is 0.9.16 or newer** (it is if you
 installed or updated Tern lately): with 0.3.1, a ⌘-clicked image, PDF or HTML file from a remote
-pane opened as an empty block, with no error.
+pane opened as an empty block, at most with a line saying `cannot connect to 127.0.0.1:…`.
 
 ### Fixed
 
