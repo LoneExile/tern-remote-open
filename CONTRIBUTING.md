@@ -119,8 +119,8 @@ where Tern loads it from. `wait` moves Tern's clock, not the real one; give ssh 
 
 A release is a tag `vX.Y.Z`. Pushing it runs [`release.yml`](.github/workflows/release.yml): the
 whole CI gate, then a GitHub release whose notes are the version's section of `CHANGELOG.md` plus
-install steps, with `remote-open-X.Y.Z.tar.gz` (the plugin files, README, CHANGELOG, LICENSE) and
-its `.sha256` attached.
+install steps, with `remote-open-X.Y.Z.tar.gz` (the plugin files, README and its picture, CHANGELOG,
+LICENSE) and its `.sha256` attached.
 
 1. Set `version` in `plugin.toml` to `X.Y.Z`.
 2. Add `## X.Y.Z - YYYY-MM-DD` to `CHANGELOG.md`, with what a user notices first. Use absolute

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the release archive of the plugin: the files Tern loads plus README,
-# CHANGELOG and LICENSE, taken from a commit (default HEAD, so uncommitted edits
-# never ship), into dist/ with its SHA-256.
+# Builds the release archive of the plugin: the files Tern loads plus README (and
+# its picture), CHANGELOG and LICENSE, taken from a commit (default HEAD, so
+# uncommitted edits never ship), into dist/ with its SHA-256.
 #
 #     scripts/package.sh 0.3.0 [REF]      # a leading v (v0.3.0) is accepted
 #
@@ -22,7 +22,7 @@ fi
 name="remote-open-$version"
 mkdir -p "$root/dist"
 git -C "$root" archive --format=tar --prefix="$name/" "$ref" \
-	plugin.toml window.luau lib serve.pl copy-image.js README.md CHANGELOG.md LICENSE |
+	plugin.toml window.luau lib serve.pl copy-image.js README.md docs/overview.svg CHANGELOG.md LICENSE |
 	gzip -n -9 >"$root/dist/$name.tar.gz"
 (cd "$root/dist" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
 echo "dist/$name.tar.gz"

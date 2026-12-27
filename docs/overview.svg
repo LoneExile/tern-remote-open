@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="588" viewBox="0 0 880 588" role="img" aria-labelledby="t d">
+  <title id="t">How Remote Open works</title>
+  <desc id="d">1: you Command-click a link in a remote pane of Tern on your Mac. 2: Remote Open reaches the remote host over your own ssh, where the files, web servers and sign-ins are. 3: the page opens beside your pane.</desc>
+  <style>
+    svg { --bg: #f3f6f8; --card: #ffffff; --line: #cfd8e0; --ink: #18222d; --muted: #536171; --soft: #e7edf1; --accent: #0b7472; --accent-soft: #d5ecea; --on-accent: #ffffff; --warm: #e39a35; }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg: #141a22; --card: #1d2530; --line: #3a4656; --ink: #e9eef5; --muted: #a7b3c2; --soft: #2a3441; --accent: #5fd0c5; --accent-soft: #1d4346; --on-accent: #0d2323; --warm: #eeb35c; }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .muted { fill: var(--muted); }
+    .card { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+    .icon { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .flow { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .badge { fill: var(--accent); }
+    .num { fill: var(--on-accent); font-size: 15px; font-weight: 700; text-anchor: middle; }
+    .step { font-size: 18px; font-weight: 600; }
+  </style>
+
+  <rect width="880" height="588" rx="20" fill="var(--bg)"/>
+
+  <!-- the remote host -->
+  <rect class="card" x="130" y="32" width="620" height="146" rx="14"/>
+  <g class="icon" transform="translate(152 51)">
+    <rect x="1" y="1" width="20" height="8" rx="2"/><rect x="1" y="13" width="20" height="8" rx="2"/><path d="M5.5 5h.01M5.5 17h.01"/>
+  </g>
+  <text x="184" y="68" font-size="17" font-weight="600">Remote host</text>
+  <text class="mono muted" x="728" y="67" font-size="15" text-anchor="end">devbox</text>
+
+  <g transform="translate(150 92)">
+    <rect width="184" height="66" rx="10" fill="var(--soft)"/>
+    <path class="icon" d="M25 21h-8a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V29zM25 21v8h8"/>
+    <text class="mono" x="46" y="30" font-size="14">report.html</text>
+    <text class="muted" x="46" y="50" font-size="14">files, images</text>
+  </g>
+  <g transform="translate(348 92)">
+    <rect width="184" height="66" rx="10" fill="var(--soft)"/>
+    <g class="icon"><circle cx="24" cy="33" r="11"/><path d="M13 33h22M24 22c7 7 7 15 0 22M24 22c-7 7-7 15 0 22"/></g>
+    <text class="mono" x="46" y="30" font-size="14">localhost:8765</text>
+    <text class="muted" x="46" y="50" font-size="14">web servers</text>
+  </g>
+  <g transform="translate(546 92)">
+    <rect width="184" height="66" rx="10" fill="var(--soft)"/>
+    <g class="icon"><circle cx="19" cy="39" r="6"/><path d="M23.500 34.500 34 24M30 28l4 4"/></g>
+    <text class="mono" x="46" y="30" font-size="14">tool login</text>
+    <text class="muted" x="46" y="50" font-size="14">sign-ins</text>
+  </g>
+
+  <!-- there and back; the ssh band covers the middle of both -->
+  <path class="flow" d="M236 306V190M227 200l9-10 9 10"/>
+  <path class="flow" d="M644 180V304M635 294l9 10 9-10"/>
+  <rect x="130" y="219" width="620" height="48" rx="24" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.500"/>
+  <circle class="badge" cx="159" cy="243" r="14"/><text class="num" x="159" y="248.500">2</text>
+  <text class="step" x="440" y="249" text-anchor="middle">Remote Open gets it over your own ssh</text>
+  <g class="icon" transform="translate(712 231)"><rect x="1" y="10" width="17" height="13" rx="2.500"/><path d="M5 10V6.500a4.500 4.500 0 0 1 9 0V10"/></g>
+
+  <!-- the Mac -->
+  <rect class="card" x="40" y="310" width="800" height="214" rx="14"/>
+  <g fill="var(--line)"><circle cx="64" cy="331" r="5.500"/><circle cx="82" cy="331" r="5.500"/><circle cx="100" cy="331" r="5.500"/></g>
+  <text x="440" y="337" font-size="17" font-weight="600" text-anchor="middle">Tern on your Mac</text>
+  <path d="M40 352h800M440 352v172" stroke="var(--line)" stroke-width="1.500"/>
+
+  <!-- the remote pane -->
+  <text class="mono muted" x="64" y="388" font-size="15">devbox $ make report</text>
+  <text class="mono muted" x="64" y="414" font-size="15">Done. Open it here:</text>
+  <text class="mono" x="64" y="446" font-size="15" style="fill:var(--accent)">file:///home/you/report.html</text>
+  <path d="M64 452h253" stroke="var(--accent)" stroke-width="1.500"/>
+  <path d="M296 458v21l5.200-4.700 3.500 7.700 3.700-1.600-3.500-7.600h7z" fill="var(--ink)" stroke="var(--card)" stroke-width="1.500" stroke-linejoin="round"/>
+  <g transform="translate(326 464)">
+    <rect width="34" height="32" rx="7" fill="var(--soft)" stroke="var(--line)" stroke-width="1.500"/>
+    <path d="M13.500 12.500h7v7h-7zM13.500 12.500h-2.500a2.500 2.500 0 1 1 2.500-2.500zM20.500 12.500v-2.500a2.500 2.500 0 1 1 2.500 2.500zM20.500 19.500h2.500a2.500 2.500 0 1 1-2.500 2.500zM13.500 19.500v2.500a2.500 2.500 0 1 1-2.500-2.500z" fill="none" stroke="var(--ink)" stroke-width="1.600"/>
+  </g>
+
+  <!-- the page -->
+  <rect x="460" y="366" width="360" height="26" rx="13" fill="var(--soft)"/>
+  <text class="muted" x="640" y="384" font-size="14" text-anchor="middle">report.html</text>
+  <text x="462" y="426" font-size="19" font-weight="700">Weekly report</text>
+  <g fill="var(--soft)"><rect x="462" y="444" width="150" height="9" rx="4.500"/><rect x="462" y="463" width="128" height="9" rx="4.500"/><rect x="462" y="482" width="142" height="9" rx="4.500"/></g>
+  <g fill="var(--accent)"><rect x="652" y="470" width="24" height="34" rx="3"/><rect x="686" y="446" width="24" height="58" rx="3"/><rect x="754" y="430" width="24" height="74" rx="3"/></g>
+  <rect x="720" y="458" width="24" height="46" rx="3" fill="var(--warm)"/>
+  <path d="M640 505.500h152" stroke="var(--line)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- captions -->
+  <circle class="badge" cx="78" cy="555" r="14"/><text class="num" x="78" y="560.500">1</text>
+  <text class="step" x="102" y="561">You ⌘-click a link</text>
+  <circle class="badge" cx="478" cy="555" r="14"/><text class="num" x="478" y="560.500">3</text>
+  <text class="step" x="502" y="561">The page opens beside your pane</text>
+</svg>

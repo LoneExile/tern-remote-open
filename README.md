@@ -1,137 +1,165 @@
 # Remote Open
 
-A [Tern](https://stencil.so) plugin that makes links in **remote** panes work on your Mac.
+**Click a link in a remote pane, and see the page on your Mac.**
 
-When a program on a remote host prints `file:///home/you/report.html`, `http://localhost:8765`,
-or an OAuth sign-in URL whose callback is `http://localhost:8250/…`, Tern opens it on the Mac,
-where the file does not exist and nothing listens on that port. Remote Open fixes that over plain
-`ssh`, and it can show an HTML file you have open in Tern as a page.
+You are in [Tern](https://stencil.so), connected to a remote host. A program there prints a link: a
+report it wrote, a web server it started, a page to sign in on. ⌘-click it, and it opens beside your
+terminal.
 
-| You do | Remote Open |
+![You ⌘-click a link in a remote pane of Tern. Remote Open gets the file, web server or sign-in from the remote host over your own ssh, and the page opens beside your pane.](docs/overview.svg)
+
+Remote Open is a Tern plugin for macOS. It uses the ssh access you already have, and there is
+nothing to install on the remote host.
+
+[Get started](#get-started) · [Use it](#use-it) · [Settings](#settings) ·
+[Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Security](#security)
+
+## What you can open
+
+| ⌘-click this | And you get |
 | --- | --- |
-| ⌘-click a `file://` link to an `html htm svg pdf png jpg jpeg gif webp` file | Copies the file with `scp` and shows it in Tern's browser block. |
-| ⌘-click an image (`png jpg jpeg gif webp`), as a `file://` link or a plain path | Shows it in a small viewer with **Copy image** and **Save to Downloads** buttons. |
-| ⌘-click `http(s)://localhost`, `127.0.0.1` or `[::1]` with a port | Forwards that port over `ssh -L`, waits for it, and opens the link in Tern's browser block. |
-| ⌘-click a sign-in URL with `redirect_uri=http://localhost:PORT/…` (OAuth/OIDC) | Forwards the callback port for **10 minutes**, then opens the sign-in page. |
-| Run **Render in browser** on an `.html` file open in Tern | Shows the page in Tern's browser block; the file stays open for editing. |
+| **A page or document**<br>`file:///home/you/report.html` | The page as it is meant to look, not its source code. PDF and SVG files work too. |
+| **An image**<br>`/home/you/plot.png` | A viewer with **Copy image** and **Save to Downloads** buttons. |
+| **A web server**<br>`http://localhost:8765` | The site running on the remote host, in Tern or in your default browser. |
+| **A sign-in link**<br>from a tool's `login` command | The sign-in page. When you finish, the answer finds its way back to the tool on the remote host. |
 
-Nothing is installed on the remote host: the plugin runs in Tern on your Mac.
+Already have an HTML file open in Tern? **Render in browser** shows it as a page, next to its source.
+That works for files on your Mac as well.
 
-## Contents
+### Doesn't Tern do this by itself?
 
-- [Install](#install)
-- [Before you start](#before-you-start)
-- [Use it](#use-it)
-- [Settings](#settings)
-- [Troubleshooting](#troubleshooting)
-- [Limitations](#limitations)
-- [Security](#security)
-- [Contributing](#contributing)
+Partly. Since version 0.9.16, Tern's own browser block can load a remote host's `localhost`. Remote
+Open adds the rest: HTML files open as pages instead of source code, images get copy and save
+buttons, and web servers and sign-ins also work in your default browser.
 
-## Install
+## Get started
 
-Pick one. Each Mac you open Tern on needs its own copy.
+### 1. Check your ssh
 
-**From a release** (a fixed version). Download `remote-open-X.Y.Z.tar.gz` from the
-[latest release](https://github.com/LoneExile/tern-remote-open/releases/latest), then:
+Remote Open runs `ssh` in the background, where it cannot ask you anything. In a terminal **on your
+Mac**, try this with your own host:
 
 ```sh
-tar -xzf remote-open-X.Y.Z.tar.gz
-tern plugin install ./remote-open-X.Y.Z
-tern plugin list          # remote-open X.Y.Z … ready
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes you@devbox true && echo ready
 ```
 
-**From GitHub** (the latest `main`):
+If it prints `ready`, go on to step 2. If not:
+
+- **Host key verification failed**: your Mac does not know this host yet. Run `ssh you@devbox` once
+  and accept its key.
+- **Permission denied**: your key needs its passphrase, or is not on the host. Run `ssh-add` to
+  unlock it until you log out. To keep it unlocked, add `AddKeysToAgent yes` and `UseKeychain yes` to
+  `~/.ssh/config`.
+
+### 2. Install the plugin
 
 ```sh
 tern plugin install github.com/LoneExile/tern-remote-open
 ```
 
-**With Home Manager** (macOS), pinned to a release tag:
+Do this on each Mac you use Tern on. `tern plugin list` should now show `remote-open` as `ready`.
+
+<details>
+<summary>Other ways: a fixed release, or Home Manager</summary>
+
+The command above installs the latest `main`. For a **fixed version**, download
+`remote-open-X.Y.Z.tar.gz` from the
+[latest release](https://github.com/LoneExile/tern-remote-open/releases/latest), then:
+
+```sh
+tar -xzf remote-open-X.Y.Z.tar.gz
+tern plugin install ./remote-open-X.Y.Z
+```
+
+With **Home Manager**, pinned to a release tag:
 
 ```nix
 { pkgs, ... }: {
   home.file."Library/Application Support/Tern/plugins/remote-open".source = pkgs.fetchFromGitHub {
     owner = "LoneExile";
     repo = "tern-remote-open";
-    rev = "v0.3.3";
+    rev = "v0.3.4";
     hash = "";   # build once; Nix prints the hash to put here
   };
 }
 ```
 
-To **update**, install again with `--force` (for example
-`tern plugin install github.com/LoneExile/tern-remote-open --force`). To **remove** it:
+</details>
+
+### 3. Try it
+
+In a pane of your **remote host**, make a small page and print a link to it:
+
+```sh
+echo '<h1>Hello from the remote host</h1>' > ~/hello.html
+echo "file://$HOME/hello.html"
+```
+
+⌘-click the link. The page opens beside your pane. If it does not, see
+[Troubleshooting](#troubleshooting).
+
+**To update**, run the install command again with `--force` at the end. **To remove it**, run
 `tern plugin remove remote-open`.
-
-## Before you start
-
-**ssh must work without questions.** Remote Open runs `ssh` and `scp` so that they never prompt:
-
-- Your key must be usable without typing a passphrase: loaded in `ssh-agent`, or in the macOS
-  Keychain (`AddKeysToAgent yes` and `UseKeychain yes` in `~/.ssh/config`).
-- The remote host's key must already be in `~/.ssh/known_hosts`. Connect once with
-  `ssh you@devbox`. An unknown or changed host key is an error, never a question.
-
-Remote Open connects to the Tern host's address when it is a plain `user@host`. For anything else
-(a Tern port, an iroh endpoint id, a host behind a proxy), add the host to [Settings](#settings).
-
-**Open links in Tern.** Tern sends ⌘-clicked links where its `link_target` setting says. Set it to
-`"Tern"` to get the browser block; with `"Browser"`, pages open in your default browser, which also
-works.
 
 ## Use it
 
-### Links in a remote pane
+### Links
 
-⌘-click a link that a program printed in a pane of a **connected remote host**. Remote Open acts
-only there; links in local panes and on disconnected hosts stay Tern's. Hold **⌥** while you click
-to get Tern's normal handling of any link.
+⌘-click a link in a pane of a connected remote host. A plain click works too, unless you turned that
+off in Tern (**Settings › General › Links › Open links with**). Only an image path without `file://`
+always needs the ⌘.
 
-An image path printed without `file://` works too, and always opens in the viewer.
+| Link | Details |
+| --- | --- |
+| **Files** | `file://` links to `html`, `htm`, `svg` and `pdf` files. |
+| **Images** | `png`, `jpg`, `jpeg`, `gif` and `webp`, as a `file://` link or as a plain path. |
+| **Web servers** | `http` or `https` links to `localhost`, `127.0.0.1` or `[::1]`, with a port. |
+| **Sign-ins** | OAuth links whose `redirect_uri` is `http://localhost:PORT/…`. You have **10 minutes** to finish signing in. |
 
-The page opens beside the pane you clicked in. If you have moved on by the time it is ready, Remote
-Open takes you back to that pane: beside a pane of another host, the page would look for its files
-and ports on the wrong machine.
+- **Where pages open.** In Tern, beside the pane you clicked in. If you moved to another pane while
+  the page was loading, Tern takes you back to the one you clicked in. To use your default browser
+  instead, change **Open web links in**, in the same place in Tern's settings.
+- **To skip Remote Open**, hold **⌥** while you click. Tern then does what it does without the plugin:
+  an HTML file opens as source code, and a web link opens in your default browser (or in Tern, if
+  your links normally go to the browser). An image path without `file://` always opens in the viewer.
+- Links in panes on your Mac, and on hosts that are not connected, are left to Tern.
 
-### The image viewer
+### Images
 
-- **Copy image** puts the image on the clipboard as PNG and TIFF, so ⌘V pastes it into Slack,
-  Mail, Notes, Preview and the like. A PNG goes on byte for byte; JPEG, GIF and WebP are converted.
-- **Save to Downloads** copies the file into `~/Downloads` under its own name, or as
-  `name (2).png`, `name (3).png` … when that name is taken. It never overwrites a file, and the
-  status line names the file it wrote.
+- **Copy image** puts the image on the clipboard, ready to paste into Slack, Mail, Notes and other
+  apps.
+- **Save to Downloads** saves the original file. It never overwrites one you have: a second
+  `plot.png` becomes `plot (2).png`.
 - Click the image to switch between fit-to-window and actual size.
 
 ### Render in browser
 
-Tern shows an `.html` file as source code. To see it as a page, focus the file and run
-**Remote Open: Render in browser** from the command palette. The page opens in Tern's browser
-block beside the file, which stays open for editing.
+Tern shows an `.html` file as source code. To see the page, click into the file, open the command
+palette and run **Remote Open: Render in browser**. The file stays open beside it, so you can keep
+editing.
 
-- It works for `.html` and `.htm` files, on the Mac and on a connected remote host.
-- The palette lists the command only while an HTML file has focus.
-- It shows the file as saved on disk: save first to see your edit. Each run opens a new browser
-  block.
+It shows the file **as saved**, so save first, then run the command again to see your changes. Each
+run opens a new browser block.
 
-The command has no key of its own. To press a key instead, add one to `keybinds` in Tern's
-`settings.json`, for example:
+If you use it often, give it a key under `keybinds` in Tern's `settings.json`:
 
 ```json
 { "keybinds": { "ctrl+a>v": "plugin.remote-open.render" } }
 ```
 
-### Palette commands
+### Other commands
 
-- **Remote Open: Render in browser**: see above.
-- **Remote Open: List forwards**: the port forwards running now, with the time left on sign-in ones.
-- **Remote Open: Stop forwards**: ends every forward Remote Open started (and nothing else).
+To show a web server or a sign-in, Remote Open forwards a port from your Mac to the remote host. Two
+more commands in the palette look after those forwards:
+
+- **Remote Open: List forwards** shows what is running, and the time left for sign-ins.
+- **Remote Open: Stop forwards** ends all of them. It touches only what Remote Open started.
 
 ## Settings
 
-Settings are optional. Put them in
-`~/Library/Application Support/Tern/plugin-data/remote-open/config.json`. The file is read again on
-every click, so a change needs no reload.
+You can skip this section unless something above did not work. The settings file is
+`~/Library/Application Support/Tern/plugin-data/remote-open/config.json`; create it if you need it.
+Changes apply on your next click.
 
 ```json
 {
@@ -141,78 +169,89 @@ every click, so a change needs no reload.
 }
 ```
 
-| Setting | What it does |
+| Setting | When you need it |
 | --- | --- |
-| `hosts` | The ssh destination for a Tern host, by its name or address: `user@host`, or a `Host` alias from `~/.ssh/config`. |
-| `allowed_ports` | When set, plain localhost links are forwarded only for these ports (sign-in callbacks and files are not affected). An invalid entry makes it refuse every port; it never allows more. |
-| `control_dir` | Where ssh keeps its control sockets. Default: `cm/` in the plugin's data folder. macOS limits a socket path to about 100 characters; if yours is longer, Remote Open says so, and this setting is the way out. |
+| `hosts` | Tern reaches the host in a way plain `ssh` cannot copy, such as a Tern port, an iroh endpoint id or a proxy. Map the host's name or address in Tern to `user@host`, or to a `Host` from your `~/.ssh/config`. |
+| `allowed_ports` | You want `localhost` links to work for these ports only. Files and sign-ins are not affected. If an entry is invalid, every port is refused. |
+| `control_dir` | Remote Open says its data directory path is too long for ssh. Give it a shorter folder (macOS allows about 100 characters). |
 
 ## Troubleshooting
 
 ### Nothing happens at all
 
-If a ⌘-click shows no Remote Open toast and the palette has no **Remote Open** commands, Tern may
-have switched the plugin off while loading it. Loading may take 50 ms of the plugin's own code and
-500 ms of wall time in all, compiling its files included; a very busy Mac (Tern starting at login,
-a Home Manager switch) can go past that. Check Tern's log:
+If a click shows no message and the palette has no **Remote Open** commands, Tern has probably
+switched the plugin off because it took too long to load. This can happen when your Mac is very busy,
+for example while you log in.
+
+**Run Reload plugins from the command palette**, or restart Tern.
+
+To confirm it, look for `load exceeded … ms` in Tern's log:
 
 ```sh
-grep remote-open ~/Library/Logs/Tern/tern.log | tail -3   # "load exceeded … ms" means this happened
+grep remote-open ~/Library/Logs/Tern/tern.log | tail -3
 ```
 
-Run **Reload plugins** from the command palette, or restart Tern. `tern plugin list` still says
-`ready` in this case: it reports the session daemon, not the window.
+`tern plugin list` does not help here: it says `ready` even then, because it does not ask the window.
 
 ### Messages
 
 | Message | What to do |
 | --- | --- |
-| **No SSH target for devbox** | The host's address is not a plain `user@host`. Add it under `hosts` in [Settings](#settings). Tern then handles the link as usual. |
-| **Timed out connecting to devbox**, **Could not fetch …**, **Could not forward port …** | Check that `ssh you@devbox` works with no prompt (see [Before you start](#before-you-start)). |
-| **Port 8765 is already in use on this Mac** | Something on the Mac listens on that port. Stop it, or hold ⌥ and click to let Tern open the link. |
-| **Port 8765 did not answer** | The forward is up, but nothing on the remote host accepted the connection. Is the server running? |
-| **Port 8765 is not allowed** | The port is not in `allowed_ports`. |
-| **The pane you clicked in is closed** | The page belongs beside that pane, so nothing was opened. Click the link again in a pane that is open. |
-| **Opened … in the default browser** | The preview could not be shown in Tern, so the page went to your default browser. For a remote file, the usual cause is an SSH server that forbids port forwarding (`AllowTcpForwarding no`, or `local`); the reason is in Tern's log: `grep "preview server unavailable" ~/Library/Logs/Tern/tern.log`. |
-| **Data directory path is too long for ssh** | Set `control_dir` to a shorter path. |
-| **Not an HTML file** | Render in browser needs an `.html` or `.htm` file block in focus. |
-| **devbox is not connected** | Render in browser fetches a remote file over ssh; reconnect the host in Tern first. |
-| **Cannot tell which machine holds this file** | Tern did not list the file's block under any host. Please [open an issue](https://github.com/LoneExile/tern-remote-open/issues) with your Tern version. |
+| **No SSH target for devbox** | Tell Remote Open how to reach this host: add it under `hosts` in [Settings](#settings). |
+| **Timed out connecting to devbox**<br>**Could not fetch …**<br>**Could not forward port …** | Run the [ssh check](#1-check-your-ssh) again. |
+| **Port 8765 is already in use on this Mac** | Another program on your Mac uses that port. Stop it, then click the link again. |
+| **Port 8765 did not answer** | Nothing answers on that port of the remote host. Is the server running? |
+| **Port 8765 is already forwarded from devbox** | The same port of another host is still open. Run **Remote Open: Stop forwards**, then click the link again. |
+| **Port 8765 is not allowed** | Add the port to `allowed_ports` in [Settings](#settings). |
+| **The pane you clicked in is closed** | The page belongs beside that pane, so nothing opened. Click the link again in an open pane. |
+| **Opened … in the default browser** | Tern could not show the page. For a remote file, the usual cause is an ssh server that forbids port forwarding (`AllowTcpForwarding no` or `local`). To see the reason: `grep "preview server unavailable" ~/Library/Logs/Tern/tern.log` |
+| **Data directory path is too long for ssh** | Set `control_dir` in [Settings](#settings) to a shorter path. |
+| **Not an HTML file** | Click into an `.html` or `.htm` file first, then run **Render in browser**. |
+| **devbox is not connected** | Reconnect the host in Tern, then try again. |
+| **Cannot tell which machine holds this file** | Please [open an issue](https://github.com/LoneExile/tern-remote-open/issues) and include your Tern version. |
 
-Anything Remote Open does not handle is left to Tern, so when in doubt, hold ⌥ and click. (An image
-path printed without `file://` is the exception: it always opens in the viewer.)
+Something else? [Open an issue](https://github.com/LoneExile/tern-remote-open/issues).
 
 ## Limitations
 
-- macOS only. The remote host can be anything with an SSH server.
-- A page is one file: images, fonts, scripts or styles it loads from other files on the remote host
-  do not appear (this applies to Render in browser too). For such a page, serve its **folder** on the
-  remote host and ⌘-click the localhost link, which Remote Open forwards:
+- **macOS only.** The remote host can be anything with an ssh server.
+- **A page is a single file.** If it loads images, styles or scripts from other files, they are
+  missing. Serve the whole folder on the remote host instead, and click the `localhost` link:
 
   ```sh
   npx http-server ~/site -p 8080        # the folder, not the .html file
   echo http://127.0.0.1:8080/page.html  # ⌘-click this
   ```
-- A preview works for 10 minutes after its last use, and while the ssh connection it runs over
-  lasts. After that a reload shows nothing and the viewer's buttons say so; click the link again.
-- A sign-in URL that your terminal wraps over several rows may reach Tern cut short.
-- **Stop forwards** ends the ssh process on the Mac. On the remote host, a sign-in forward leaves a
-  `sleep` that ends by itself within its 10 minutes; it holds nothing.
+
+- **File and image previews expire** 10 minutes after you last used them, or when the ssh connection
+  drops. Click the link again to get a new one.
+- **Very long sign-in links** that wrap over several lines may reach Tern cut short.
+- After **Stop forwards**, a sign-in leaves a harmless `sleep` on the remote host. It ends by itself
+  within 10 minutes.
 
 ## Security
 
-A Tern plugin runs as you, with no permission system. Remote Open is small enough to read (`lib/`):
-it runs no shell commands, only fixed programs under `/usr/bin`, with every value checked first; it
-acts only on clicks and commands you make; forwards listen on `127.0.0.1` only; and it never types
-into a pane or logs URLs. Any program on your Mac can reach a forwarded port while it runs, which is
-why sign-in forwards expire and why `allowed_ports` exists. The details are in
-[docs/how-it-works.md](docs/how-it-works.md#security).
+Tern plugins run with your full user rights, so here is what this one does:
+
+- It acts only when you click a link or run a command.
+- It never types into a pane, and never logs URLs.
+- It runs no shell commands on your Mac, only fixed programs from `/usr/bin`, and checks every value
+  first.
+- Forwarded ports are open to your own Mac only, not to your network. Other programs on your Mac can
+  use them while they are open. That is why sign-in ports close after 10 minutes, and why you can
+  limit the rest with `allowed_ports`.
+- A preview of a remote file can also be reached on the remote host itself while it is open, but only
+  at a long random address.
+
+The code is small enough to read: see `lib/`. The details are in
+[How it works](docs/how-it-works.md#security).
 
 ## Contributing
 
-How it works: [docs/how-it-works.md](docs/how-it-works.md). Building, testing and releasing:
-[CONTRIBUTING.md](CONTRIBUTING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers building,
+testing and releasing, [docs/how-it-works.md](docs/how-it-works.md) explains the internals, and
+[CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 ## License
 
-MIT
+[MIT](LICENSE)
